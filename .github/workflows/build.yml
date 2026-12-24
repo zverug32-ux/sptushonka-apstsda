@@ -47,15 +47,16 @@ jobs:
           git -C upstream/BotPlacementSystem apply "$GITHUB_WORKSPACE/patches/BotPlacementSystem.patch"
           git -C upstream/ProgressiveBotSystem apply "$GITHUB_WORKSPACE/patches/ProgressiveBotSystem.patch"
 
-      - name: Apply SPT 5 IL2CPP compatibility follow-up
+      - name: Apply SPT 5 compatibility follow-up patches
         shell: bash
         run: |
           set -euo pipefail
-          test "$(find patches/incremental -maxdepth 1 -name '*.b64' | wc -l)" -eq 6
-          cat patches/incremental/*.b64 | tr -d '\r\n ' | base64 --decode > /tmp/incremental.tar.gz
-          tar -xzf /tmp/incremental.tar.gz -C patches
+          base64 --decode patches/incremental-v2/all.b64 > /tmp/incremental-v2.tar.gz
+          tar -xzf /tmp/incremental-v2.tar.gz -C patches
           git -C upstream/HarmonyProfiles apply --check "$GITHUB_WORKSPACE/patches/HarmonyProfiles.incremental.patch"
+          git -C upstream/BotPlacementSystem apply --check "$GITHUB_WORKSPACE/patches/BotPlacementSystem.incremental.patch"
           git -C upstream/HarmonyProfiles apply "$GITHUB_WORKSPACE/patches/HarmonyProfiles.incremental.patch"
+          git -C upstream/BotPlacementSystem apply "$GITHUB_WORKSPACE/patches/BotPlacementSystem.incremental.patch"
 
       - name: Restore and build PBT server
         run: |
