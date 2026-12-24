@@ -1,0 +1,17 @@
+# SPT 5.0.0 compatibility overlay
+
+This repository contains patch overlays for three existing SPT mods. It does not mirror their full upstream source trees; the GitHub Actions workflow checks out the pinned upstream revisions, applies the port patches, builds all projects against SPT 5.0 packages, and uploads a combined installable artifact.
+
+## Mods
+
+- **Harmony Profiles / PBT** — server and IL2CPP client.
+- **Acid's Bot Placement System (ABPS)** — server and IL2CPP client.
+- **Acid's Progressive Bot System (APBS)** — server.
+
+## Build
+
+Open the **Actions** tab and run **SPT 5.0.0 build**, or push a change to `main`. A successful run publishes the `spt-5.0.0-mods` artifact containing the three mods in their SPT folder layout.
+
+The build is not considered game-tested until the artifact is installed in a clean SPT 5.0.0 instance and the server/client logs are checked.
+
+See [UPSTREAMS.md](UPSTREAMS.md) for the exact source revisions and [patches/](patches/) for the compatibility changes.
