@@ -36,10 +36,13 @@ jobs:
           git clone https://github.com/acidphantasm/progressivebotsystem-csharp.git upstream/ProgressiveBotSystem
           git -C upstream/ProgressiveBotSystem checkout --detach 42d471c52aa0ff68203b1691c01814b917253c52
 
-      - name: Apply SPT 5.0.0 patches
+      - name: Decode and apply SPT 5.0.0 patches
         shell: bash
         run: |
           set -euo pipefail
+          cat patches/00.b64 patches/01.b64 patches/02.b64 patches/03.b64 patches/04.b64 patches/05.b64 patches/06.b64 patches/07.b64 patches/08.b64 patches/09.b64 | tr -d '\r\n ' | base64 --decode > /tmp/patches.tar.gz
+          tar -xzf /tmp/patches.tar.gz -C patches
+
           git -C upstream/HarmonyProfiles apply --check "$GITHUB_WORKSPACE/patches/HarmonyProfiles.patch"
           git -C upstream/BotPlacementSystem apply --check "$GITHUB_WORKSPACE/patches/BotPlacementSystem.patch"
           git -C upstream/ProgressiveBotSystem apply --check "$GITHUB_WORKSPACE/patches/ProgressiveBotSystem.patch"
