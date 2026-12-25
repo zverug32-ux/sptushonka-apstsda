@@ -53,3 +53,22 @@ print("APBS migrated constants:", counts)
 replace("HarmonyProfiles/src/PBT.Client/UI/Connection.cs",
         "if (game.Status != GameStatus.Started || game is not BaseLocalGame<EftGamePlayerOwner> local)",
         "if (game.Status != GameStatus.Started || game.TryCast<BaseLocalGame<EftGamePlayerOwner>>() is not { } local)")
+
+# Renamed compiler-generated classes in the 5.0 IL2CPP Assembly-CSharp.
+# Verified by the GameApiDump output (run 51761986048); the corresponding
+# properties and callback methods are present in each new class.
+replace("BotPlacementSystem/Client/Patches/NonWavesSpawnSystemPatch.cs",
+        "using Systems.Effects;", "using Il2CppSystems.Effects;")
+client = "BotPlacementSystem/Client/Spawning/PMCSpawning.cs"
+replace(client, "BotBossSpawn.CG_Class332", "BotBossSpawn.__c__DisplayClass24_0")
+replace(client, "BotBossSpawn.CG_Class335", "BotBossSpawn.__c__DisplayClass28_0")
+replace(client, "BotSpawner.CG_Class1164", "BotSpawner.__c__DisplayClass102_0")
+replace(client, "cgClass.BotBossSpawn", "cgClass.__4__this")
+replace(client, "@class.botSpawner_0", "@class.__4__this")
+replace(client, "cgClass.method_0", "cgClass._SpawnBossAndFollowers_b__0")
+p = root / client
+s = p.read_text(encoding="utf-8-sig")
+assert s.count("@class.method_0") == 2, "Unexpected closure callback sites"
+s = s.replace("@class.method_0", "@class._SpawnBossMain_b__0", 1)
+s = s.replace("@class.method_0", "@class._ActivateBotFromPool_b__0", 1)
+p.write_text(s, encoding="utf-8")

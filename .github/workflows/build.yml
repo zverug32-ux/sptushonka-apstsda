@@ -62,8 +62,8 @@ jobs:
 
       # SPT 5.0 removed RaidTimeAdjustmentService and RaidChanges entirely.
       # These legacy patches cannot be registered on the new server. Preserve
-      # the upstream generators; late-scav wave rebuilding needs a new client
-      # timing integration before it can be restored.
+      # the upstream generators. Stock SPT 5.0 scav raids run their full
+      # length; custom shortened raids would need new timing integration.
       - name: Apply source API migrations
         run: python3 scripts/port-followup.py
 
