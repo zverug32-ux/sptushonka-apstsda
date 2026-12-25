@@ -973,11 +973,12 @@ shown = shown.replace(
 )
 shown = shown.replace("        object[] __args,\n    )", "        object[] __args\n    )", 1)
 shown = shown.replace(
-    "        try\n        {\n",
-    """        try
+    "    {\n        try\n        {\n",
+    """    {
+        var reportPanel = AccessTools.Property(typeof(SessionResultExitStatus), "_reportPanel")?.GetValue(__instance) as ReportPanel;
+        var showProfileButton = AccessTools.Property(typeof(SessionResultExitStatus), "_showProfileButton")?.GetValue(__instance) as EFT.Hideout.ComplementaryButton;
+        try
         {
-            var reportPanel = AccessTools.Property(typeof(SessionResultExitStatus), "_reportPanel")?.GetValue(__instance) as ReportPanel;
-            var showProfileButton = AccessTools.Property(typeof(SessionResultExitStatus), "_showProfileButton")?.GetValue(__instance) as EFT.Hideout.ComplementaryButton;
 """,
     1,
 )
