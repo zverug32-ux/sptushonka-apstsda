@@ -1038,32 +1038,54 @@ jtoken_migrations = [
 for path, old, new in jtoken_migrations:
     replace(path, old, new)
 
-# SPT 5 renamed the hostility-evaluation arguments. Harmony's named
-# injection must not depend on the old "source"/"target" parameter names.
+# SPT 5 renamed the hostility-evaluation arguments. Use positional Harmony
+# names in both the signature and body; do not inject aliases into expression bodies.
 pbt_client_root = root / "HarmonyProfiles/src/PBT.Client"
 for source_file in pbt_client_root.rglob("*.cs"):
     source_text = source_file.read_text(encoding="utf-8-sig")
-    match = re.search(r"(?m)^\s*(?:private|internal|public)\s+static\s+[\w.<>,?]+\s+TruceHostility\s*\(([^)]*)\)", source_text)
+    match = re.search(
+        r"(?m)^\s*(?:private|internal|public)\s+static\s+[\w.<>,?]+\s+TruceHostility\s*\(([^)]*)\)",
+        source_text,
+    )
     if not match:
         continue
     parameters = match.group(1)
-    aliases = []
-    renamed = parameters
-    if re.search(r"\bsource\b", parameters):
-        renamed = re.sub(r"\bsource\b", "__0", renamed)
-        aliases.append("        var source = __0;")
-    if re.search(r"\btarget\b", parameters):
-        renamed = re.sub(r"\btarget\b", "__1", renamed)
-        aliases.append("        var target = __1;")
-    if not aliases:
+    if not re.search(r"\b(?:source|target)\b", parameters):
         continue
+    renamed = re.sub(r"\bsource\b", "__0", parameters)
+    renamed = re.sub(r"\btarget\b", "__1", renamed)
     source_text = source_text[:match.start(1)] + renamed + source_text[match.end(1):]
-    open_brace = source_text.find("{", match.end())
-    if open_brace < 0:
+
+    body_start = match.start(1) + len(renamed) + (match.end() - match.start(1) - len(parameters))
+    while body_start < len(source_text) and source_text[body_start].isspace():
+        body_start += 1
+    if source_text.startswith("=>", body_start):
+        body_end = source_text.find(";", body_start)
+        if body_end < 0:
+            raise RuntimeError(f"TruceHostility expression body not terminated in {source_file}")
+        body_end += 1
+    elif body_start < len(source_text) and source_text[body_start] == "{":
+        depth = 0
+        body_end = body_start
+        for index in range(body_start, len(source_text)):
+            if source_text[index] == "{":
+                depth += 1
+            elif source_text[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    body_end = index + 1
+                    break
+        if body_end == body_start:
+            raise RuntimeError(f"TruceHostility block body not terminated in {source_file}")
+    else:
         raise RuntimeError(f"TruceHostility body not found in {source_file}")
-    source_text = source_text[:open_brace + 1] + "\n" + "\n".join(aliases) + source_text[open_brace + 1:]
+
+    body = source_text[body_start:body_end]
+    body = re.sub(r"\bsource\b", "__0", body)
+    body = re.sub(r"\btarget\b", "__1", body)
+    source_text = source_text[:body_start] + body + source_text[body_end:]
     source_file.write_text(source_text, encoding="utf-8")
-    print(f"Migrated SPT 5 TruceHostility argument binding in {source_file}")
+    print(f"Migrated SPT 5 TruceHostility positional arguments in {source_file}")
 
 # Every keyed Newtonsoft lookup must use the indexer in the IL2CPP client.
 # JToken.Value<T>(object) binds to the unavailable Il2CppSystem.Object overload.
