@@ -148,6 +148,8 @@ try
         null
     ) ?? throw new Exception("APBS GetTierByLevel(int) missing");
     if (tier.ReturnType != typeof(int)) throw new Exception("APBS tier helper return type changed");
+    if (equipment.GetParameters()[7].ParameterType != questType || weapons.GetParameters()[8].ParameterType != questType)
+        throw new Exception("APBS QuestData parameter type changed");
     if (chancesType.GetProperty("Generation")?.PropertyType != generationType)
         throw new Exception("APBS ApbsChances.Generation type changed");
 
