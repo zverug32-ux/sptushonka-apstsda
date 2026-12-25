@@ -1162,6 +1162,15 @@ new_fika_lookup = """            if (BepInEx.Bootstrap.Chainloader.PluginInfos.T
             }"""
 assert s.count(old_fika_lookup) == 1, "Unexpected PBT Fika type lookup"
 s = s.replace(old_fika_lookup, new_fika_lookup, 1)
+new_fika_lookup = """            if (BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue("com.fika.core", out var fikaInfo))
+            {
+                var fikaAssembly = fikaInfo.Instance?.GetType().Assembly;
+                fikaPlayer = fikaAssembly?.GetType("Fika.Core.Main.Players.FikaPlayer");
+                if (fikaPlayer is not null && AccessTools.Field(fikaPlayer, "IsObservedAI")?.FieldType == typeof(bool))
+                    observedAi = AccessTools.FieldRefAccess<bool>(fikaPlayer, "IsObservedAI");
+            }"""
+assert s.count(old_fika_lookup) == 1, "Unexpected PBT Fika type lookup"
+s = s.replace(old_fika_lookup, new_fika_lookup, 1)
 
 view_lookup = """            var view = AccessTools.Method(
                 typeof(ClientBackendSession),
@@ -1423,6 +1432,19 @@ new_visit_install = """            try
 assert s.count(old_visit_install) == 1, "HideoutVisitGuard install call changed"
 s = s.replace(old_visit_install, new_visit_install, 1)
 pbt_plugin.write_text(s, encoding="utf-8")
+
+
+# Avoid a native-body collision in IL2CPP. ManualFixedUpdate shares its body
+# with unrelated rendering methods, so this optional cheater movement hook is unsafe.
+replace(
+    "HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+    """        var steer = AccessTools.Method(typeof(BotSteering), nameof(BotSteering.ManualFixedUpdate));
+        if (steer is null)
+            Plugin.Report("Cheater spinbot movement fix unavailable.");
+        else
+            harmony.Patch(steer, postfix: new HarmonyMethod(typeof(CheaterRoster), nameof(SpinMove)));""",
+    """        Plugin.Report("Cheater spinbot movement fix disabled on SPT 5; ManualFixedUpdate has a shared IL2CPP body.");"""
+)
 
 
 # The 5.0 bot hostility pipeline uses CheckDeadTargetHostilityRule and
