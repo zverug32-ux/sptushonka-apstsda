@@ -971,6 +971,7 @@ shown = shown.replace(
     "",
     1,
 )
+shown = shown.replace("        object[] __args,\n    )", "        object[] __args\n    )", 1)
 shown = shown.replace(
     "        try\n        {\n",
     """        try
