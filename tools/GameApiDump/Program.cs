@@ -106,7 +106,16 @@ foreach (var file in files)
                 var m = md.GetMethodDefinition(mh);
                 var mn = md.GetString(m.Name);
                 if (mn == "vmethod_1")
-                    Console.WriteLine($"GLOBAL API {reader.GetString(type.Namespace)}.{name}::{mn} returns {SignatureNames.Method(m.DecodeSignature(provider, null))}");
+                {
+                    try
+                    {
+                        Console.WriteLine($"GLOBAL API {name}::{mn} returns {SignatureNames.Method(m.DecodeSignature(provider, null))}");
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"GLOBAL API {name}::{mn} signature error: {ex.Message}");
+                    }
+                }
                 if (diagnosticType && name == "TarkovApplication"
                     && !mn.Contains("LocalGame", StringComparison.OrdinalIgnoreCase)
                     && !mn.Contains("Match", StringComparison.OrdinalIgnoreCase)
