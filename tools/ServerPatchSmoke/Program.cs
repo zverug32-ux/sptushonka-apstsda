@@ -48,6 +48,25 @@ Console.WriteLine($"APBS Harmony smoke: {count} passed, {failures.Count} failed.
 
 try
 {
+    var metadataType = typeof(PBT.Server.PopulationStore).Assembly.GetType("PBT.Server.ModMetadata")
+        ?? throw new Exception("PBT mod metadata type missing");
+    var metadata = Activator.CreateInstance(metadataType)
+        ?? throw new Exception("PBT mod metadata could not be constructed");
+    var dependencies = metadataType.GetProperty("ModDependencies")?.GetValue(metadata) as System.Collections.IDictionary
+        ?? throw new Exception("PBT mod dependency metadata missing");
+    var apbsRange = dependencies["com.acidphantasm.progressivebotsystem"]?.ToString();
+    if (apbsRange is null || !apbsRange.Contains("<3.1.0", StringComparison.Ordinal))
+        throw new Exception($"PBT loader dependency does not admit APBS 3.0.x: {apbsRange}");
+    Console.WriteLine("PASS PBT APBS loader dependency metadata: APBS 3.0.x accepted");
+}
+catch (Exception e)
+{
+    failures.Add("PBT APBS loader dependency metadata");
+    Console.Error.WriteLine(e);
+}
+
+try
+{
     var apbsLevelPatch = assembly.GetType("ProgressiveBotSystem.Patches.GenerateBotLevel")
         ?? throw new Exception("APBS GenerateBotLevel patch type missing");
     var prefix = apbsLevelPatch.GetMethod("Prefix", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
