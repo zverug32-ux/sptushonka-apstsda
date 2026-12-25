@@ -273,6 +273,27 @@ manifest.write_text(source, encoding="utf-8")
 print(f"Recomputed {n} APBS data integrity hashes")
 
 
+# The SPT 5.0 APBS port removes the obsolete template-bound parameter from
+# GenerateBotLevel.Prefix and supplies the full range internally. Teach PBT's
+# reflection adapter that current signature while retaining the legacy shape.
+replace(
+    "HarmonyProfiles/src/PBT.Server/Apbs/ApbsIntegration.cs",
+    """        prefix = AccessTools.Method(
+            type,
+            "Prefix",
+            [typeof(RandomisedBotLevelResult).MakeByRefType(), typeof(MinMax<int>), typeof(BotGenerationDetails), typeof(BotBase)]
+        );""",
+    """        prefix = AccessTools.Method(
+            type,
+            "Prefix",
+            [typeof(RandomisedBotLevelResult).MakeByRefType(), typeof(BotGenerationDetails), typeof(BotBase)]
+        ) ?? AccessTools.Method(
+            type,
+            "Prefix",
+            [typeof(RandomisedBotLevelResult).MakeByRefType(), typeof(MinMax<int>), typeof(BotGenerationDetails), typeof(BotBase)]
+        );"""
+)
+
 # SPT 5.0 stores PMC templates under pmcusec/pmcbear, not the legacy
 # usec/bear keys. Resolve the real PMC role first, retain legacy fallbacks,
 # and fail with the available keys if a pool is actually absent or empty.

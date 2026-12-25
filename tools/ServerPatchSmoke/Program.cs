@@ -45,6 +45,47 @@ foreach (var type in assembly.GetTypes().Where(t => !t.IsAbstract && typeof(Abst
     }
 }
 Console.WriteLine($"APBS Harmony smoke: {count} passed, {failures.Count} failed.");
+
+try
+{
+    var apbsLevelPatch = assembly.GetType("ProgressiveBotSystem.Patches.GenerateBotLevel")
+        ?? throw new Exception("APBS GenerateBotLevel patch type missing");
+    var prefix = apbsLevelPatch.GetMethod("Prefix", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+        ?? throw new Exception("APBS GenerateBotLevel.Prefix missing");
+    if (prefix.GetParameters().Length != 3)
+        throw new Exception($"Expected SPT 5.0 APBS Prefix with 3 parameters, found {prefix.GetParameters().Length}.");
+
+    // The smoke harness registers patch methods without constructing the DI graph.
+    // Supply an uninitialized TierHelper so the adapter can validate its reflected method contract.
+    var tierField = AccessTools.Field(apbsLevelPatch, "_tierHelper")
+        ?? throw new Exception("APBS _tierHelper field missing");
+    var previousTierHelper = tierField.GetValue(null);
+    tierField.SetValue(null, RuntimeHelpers.GetUninitializedObject(tierField.FieldType));
+    try
+    {
+        var bridgeType = typeof(PBT.Server.PopulationStore).Assembly.GetType("PBT.Server.ApbsIntegration")
+            ?? throw new Exception("PBT APBS integration adapter missing");
+        var install = bridgeType.GetMethod("Install", BindingFlags.Static | BindingFlags.NonPublic)
+            ?? throw new Exception("PBT APBS integration installer missing");
+        install.Invoke(null, [new Harmony("port.smoke.pbt.apbs"), assembly]);
+    }
+    finally
+    {
+        tierField.SetValue(null, previousTierHelper);
+    }
+
+    Console.WriteLine("PASS PBT APBS career bridge contract: SPT 5.0 three-parameter Prefix");
+}
+catch (TargetInvocationException e)
+{
+    failures.Add("PBT APBS career bridge contract");
+    Console.Error.WriteLine(e.InnerException ?? e);
+}
+catch (Exception e)
+{
+    failures.Add("PBT APBS career bridge contract");
+    Console.Error.WriteLine(e);
+}
 try
 {
     var pmc = (SPTarkov.Server.Core.Models.Spt.Config.PmcConfig)RuntimeHelpers.GetUninitializedObject(typeof(SPTarkov.Server.Core.Models.Spt.Config.PmcConfig));
