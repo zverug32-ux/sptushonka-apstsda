@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Text.Json;
@@ -31,11 +32,42 @@ foreach (var file in files)
             var name = md.GetString(t.Name);
             var parent = t.GetDeclaringType();
             var parentName = parent.IsNil ? "" : md.GetString(md.GetTypeDefinition(parent).Name);
-            if (!(name is "BotBossSpawn" or "BotSpawner" or "NonWavesSpawnScenario" or "Effects" or "EffectsCommutator" or "AbstractGame" or "GameTimer" or "BaseLocalGame`1" || parentName is "BotBossSpawn" or "BotSpawner")) continue;
+            if (!(name is "BotBossSpawn" or "BotSpawner" or "NonWavesSpawnScenario" or "Effects" or "EffectsCommutator" or "AbstractGame" or "GameTimer" or "BaseLocalGame`1" or "BotSpawnBossAndGroupParams" or "BotsGroup" or "IBotCreator" or "ICameraManager" or "BotCreationData" or "BotSpawnParams" or "BotOwner" || parentName is "BotBossSpawn" or "BotSpawner")) continue;
             Console.WriteLine($"API {Path.GetFileName(file)}: {md.GetString(t.Namespace)}.{parentName}{(parentName.Length > 0 ? "+" : "")}{name}");
             foreach (var f in t.GetFields()) Console.WriteLine("  F " + md.GetString(md.GetFieldDefinition(f).Name));
-            foreach (var m in t.GetMethods()) Console.WriteLine("  M " + md.GetString(md.GetMethodDefinition(m).Name));
+            foreach (var mh in t.GetMethods())
+            {
+                var m = md.GetMethodDefinition(mh);
+                var mn = md.GetString(m.Name);
+                if (mn.StartsWith("get_") && (name is "BotOwner" or "BotCreationData")) continue;
+                try
+                {
+                    var sig = m.DecodeSignature(new SignatureNames(), null);
+                    var parameters = m.GetParameters().Select(x => md.GetParameter(x)).Where(x => x.SequenceNumber > 0).OrderBy(x => x.SequenceNumber).ToArray();
+                    var ps = sig.ParameterTypes.Select((x, i) => x + (i < parameters.Length ? " " + md.GetString(parameters[i].Name) : ""));
+                    Console.WriteLine("  M " + sig.ReturnType + " " + mn + "(" + string.Join(", ", ps) + ")");
+                }
+                catch { Console.WriteLine("  M " + mn); }
+            }
         }
     }
     catch (Exception e) { Console.WriteLine($"Metadata inspection skipped {file}: {e.Message}"); }
+}
+
+sealed class SignatureNames : ISignatureTypeProvider<string, object?>
+{
+    public string GetArrayType(string e, ArrayShape s) => e + "[" + new string(',', s.Rank - 1) + "]";
+    public string GetByReferenceType(string e) => e + "&";
+    public string GetFunctionPointerType(MethodSignature<string> s) => "fnptr";
+    public string GetGenericInstantiation(string g, ImmutableArray<string> a) => g + "<" + string.Join(",", a) + ">";
+    public string GetGenericMethodParameter(object? c, int i) => "!!" + i;
+    public string GetGenericTypeParameter(object? c, int i) => "!" + i;
+    public string GetModifiedType(string m, string u, bool required) => u;
+    public string GetPinnedType(string e) => e;
+    public string GetPointerType(string e) => e + "*";
+    public string GetPrimitiveType(PrimitiveTypeCode t) => t.ToString();
+    public string GetSZArrayType(string e) => e + "[]";
+    public string GetTypeFromDefinition(MetadataReader r, TypeDefinitionHandle h, byte k) { var t = r.GetTypeDefinition(h); return r.GetString(t.Namespace) + "." + r.GetString(t.Name); }
+    public string GetTypeFromReference(MetadataReader r, TypeReferenceHandle h, byte k) { var t = r.GetTypeReference(h); return r.GetString(t.Namespace) + "." + r.GetString(t.Name); }
+    public string GetTypeFromSpecification(MetadataReader r, object? c, TypeSpecificationHandle h, byte k) => r.GetTypeSpecification(h).DecodeSignature(this, c);
 }

@@ -72,3 +72,63 @@ assert s.count("@class.method_0") == 2, "Unexpected closure callback sites"
 s = s.replace("@class.method_0", "@class._SpawnBossMain_b__0", 1)
 s = s.replace("@class.method_0", "@class._ActivateBotFromPool_b__0", 1)
 p.write_text(s, encoding="utf-8")
+
+# Bridge the managed/IL2CPP boundary while preserving the original algorithms.
+replace(client, "cgClass.openedPositions = openedPositions;", "cgClass.openedPositions = openedPositions.ToIl2CppList();")
+replace(client, "cgClass.side, cgClass.openedPositions, true", "cgClass.side, cgClass.openedPositions.ToList(), true")
+replace(client, "originalClassData.side, @originalClassData.openedPositions, true", "originalClassData.side, @originalClassData.openedPositions.ToList(), true")
+replace(client, "List<BossLocationSpawnSubData> escors = wave.GetEscors();", "var escors = wave.GetEscors()?.ToList();")
+p = root / client
+s = p.read_text(encoding="utf-8-sig")
+if "using SPTushonka.Reflection.Il2Cpp;" not in s:
+    s = "using SPTushonka.Reflection.Il2Cpp;\n" + s
+s = "using CancellationToken = Il2CppSystem.Threading.CancellationToken;\n" + s
+s, n = re.subn(r"(SelectAISpawnPoints\([^;]+\));", r"\1.ToList();", s)
+assert n == 3, f"Unexpected SelectAISpawnPoints sites: {n}"
+s = s.replace("new Stopwatch()", "new Il2CppSystem.Diagnostics.Stopwatch()")
+p.write_text(s, encoding="utf-8")
+
+replace("BotPlacementSystem/Client/Patches/NonWavesSpawnSystemPatch.cs",
+        "spot.RandomElement()", "spot[System.Random.Shared.Next(spot.Length)]")
+
+# WorldToScreenPoint already returns screen pixels; the old SSAA interface was
+# removed. Keep the debug overlay, using Unity's current screen coordinates.
+p = root / "BotPlacementSystem/Client/Utils/SpawnPointGetter.cs"
+s = p.read_text(encoding="utf-8-sig")
+s, n = re.subn(r"if \(CameraManager\.Instance\.SSAA\.isActiveAndEnabled\)\s*\{[^}]*\}", "_screenScale = 1.0f;", s)
+# The original comment contains an interpolated expression with a brace.
+# Match the entire old block up to the following RefreshZones instead.
+if n != 1 or "CameraManager.Instance.SSAA" in s:
+    s = p.read_text(encoding="utf-8-sig")
+    s, n = re.subn(r"if \(CameraManager\.Instance\.SSAA\.isActiveAndEnabled\).*?(?=\s*RefreshZones\(\);)", "_screenScale = 1.0f;\n", s, flags=re.S)
+else:
+    # Remove any trailing old block fragments from the first match.
+    s = p.read_text(encoding="utf-8-sig")
+    s, n = re.subn(r"if \(CameraManager\.Instance\.SSAA\.isActiveAndEnabled\).*?(?=\s*RefreshZones\(\);)", "_screenScale = 1.0f;\n", s, flags=re.S)
+assert n == 1
+p.write_text(s, encoding="utf-8")
+
+# Use a managed JSON serializer: the game-provided Newtonsoft.Json is IL2CPP.
+p = root / "BotPlacementSystem/Client/Spawning/BossSpawnTracking.cs"
+s = p.read_text(encoding="utf-8-sig").replace("using Newtonsoft.Json;", "using System.Text.Json;\nusing System.Text.Json.Serialization;")
+s = s.replace("public class BossSpawnTracking\n{", "public class BossSpawnTracking\n{\n    private static readonly JsonSerializerOptions JsonOptions = new() { IncludeFields = true, PropertyNameCaseInsensitive = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };")
+s, n = re.subn(r"JsonConvert\.SerializeObject\(\s*new RequestData\(\) \{ Data = BossInfoOutOfRaid, ProfileId = profile \}, Formatting\.None, new JsonSerializerSettings \{ NullValueHandling = NullValueHandling\.Ignore \}\)", "JsonSerializer.Serialize(new RequestData() { Data = BossInfoOutOfRaid, ProfileId = profile }, JsonOptions)", s)
+assert n == 1
+s = s.replace("JsonConvert.DeserializeObject<Dictionary<string, Dictionary<string, CustomizedObject>>>(payload)", "JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, CustomizedObject>>>(payload, JsonOptions)")
+assert "JsonConvert." not in s
+p.write_text(s, encoding="utf-8")
+
+(root / "BotPlacementSystem/Client/Utils/ManagedTaskExtensions.cs").write_text("""
+using System;
+using System.Threading.Tasks;
+namespace BotPlacementSystemClient.Utils;
+internal static class ManagedTaskExtensions
+{
+    internal static async void HandleExceptions(this Task task)
+    {
+        try { await task; }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Plugin.LogSource.LogError(ex.ToString()); }
+    }
+}
+""", encoding="utf-8")
