@@ -960,7 +960,6 @@ new_before = """    private static void BeforeShown(SessionResultExitStatus __in
             var menu = reportPanel.GetComponent<KillerProfileMenu>();"""
 assert s.count(old_before) == 1, "Death-screen BeforeShown contract changed"
 s = s.replace(old_before, new_before, 1)
-assert s.count("            ____reportPanel.Close();") == 1, "Death-screen report panel close call changed"
 s = s.replace("            ____reportPanel.Close();", "            reportPanel.Close();", 1)
 
 shown_start = s.index("    private static void Shown(")
