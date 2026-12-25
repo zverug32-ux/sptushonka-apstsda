@@ -1123,7 +1123,7 @@ replace(
 # Resolve optional ORBIT types by exact name in each loaded assembly instead.
 replace(
     "HarmonyProfiles/src/PBT.Client/Cheaters/OrbitCompat.cs",
-    "internal static class OrbitCompat\\n{",
+    "internal static class OrbitCompat\n{",
     """internal static class OrbitCompat
 {
     private static Type? FindLoadedType(string fullName)
