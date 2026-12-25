@@ -514,12 +514,31 @@ pbt_client.write_text(s, encoding="utf-8")
 
 pbt_project = root / "HarmonyProfiles/src/PBT.Client/PBT.Client.csproj"
 project_text = pbt_project.read_text(encoding="utf-8-sig")
-if not re.search(r'<PackageReference Include="Newtonsoft\\.Json"', project_text):
+# Use the exact Newtonsoft reference assembly shipped in SPT 5.0 GameLibs.
+# The NuGet Newtonsoft package is runtime-only here and must not shadow EFT's
+# game-managed implementation at runtime.
+project_text = re.sub(
+    r'\s*<PackageReference Include="Newtonsoft\.Json"[^>]*/>',
+    "",
+    project_text
+)
+game_json_reference = """  <ItemGroup>
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(NuGetPackageRoot)escapefromtushonka.gamelibs/1.3.5.1-48982.8/ref/net10.0/Newtonsoft.Json.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+"""
+if not re.search(r'<Reference Include="Newtonsoft\.Json"', project_text):
+    project_text, n = re.subn(r"</Project>", game_json_reference + "</Project>", project_text, count=1)
+    assert n == 1, "Could not add PBT client GameLibs Newtonsoft reference"
+else:
     project_text, n = re.subn(
-        r"</Project>",
-        '  <ItemGroup>\\n    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />\\n  </ItemGroup>\\n</Project>',
+        r'<Reference Include="Newtonsoft\.Json">.*?</Reference>',
+        game_json_reference.strip(),
         project_text,
-        count=1
+        count=1,
+        flags=re.S
     )
-    assert n == 1, "Could not add PBT client Newtonsoft.Json compile reference"
+    assert n == 1, "Could not replace PBT client Newtonsoft reference"
 pbt_project.write_text(project_text, encoding="utf-8")
