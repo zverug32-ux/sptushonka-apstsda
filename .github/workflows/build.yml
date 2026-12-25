@@ -33,7 +33,7 @@ jobs:
           git clone https://github.com/acidphantasm/botplacementsystem-csharp.git upstream/BotPlacementSystem
           git -C upstream/BotPlacementSystem checkout --detach 8cd7f40c6d7237aa45f7bcff55aa6498357c3c3a
           git clone https://github.com/acidphantasm/progressivebotsystem-csharp.git upstream/ProgressiveBotSystem
-          git -C upstream/ProgressiveBotSystem checkout --detach 42d471c52aa0ff68203b1691c01814b917253c52
+          git -C upstream/ProgressiveBotSystem checkout --detach c2dab96a505c54aee3515762d5516d312cc0ee50
           git clone https://github.com/harmonyzt/BotCallsigns.git upstream/BotCallsigns
           git -C upstream/BotCallsigns checkout --detach 5a8392d8008cc9f9ced57cde428409d86da5ff11
 
@@ -46,10 +46,8 @@ jobs:
           tar -xzf /tmp/patches.tar.gz -C patches
           git -C upstream/HarmonyProfiles apply --check "$GITHUB_WORKSPACE/patches/HarmonyProfiles.patch"
           git -C upstream/BotPlacementSystem apply --check "$GITHUB_WORKSPACE/patches/BotPlacementSystem.patch"
-          git -C upstream/ProgressiveBotSystem apply --check "$GITHUB_WORKSPACE/patches/ProgressiveBotSystem.patch"
           git -C upstream/HarmonyProfiles apply "$GITHUB_WORKSPACE/patches/HarmonyProfiles.patch"
           git -C upstream/BotPlacementSystem apply "$GITHUB_WORKSPACE/patches/BotPlacementSystem.patch"
-          git -C upstream/ProgressiveBotSystem apply "$GITHUB_WORKSPACE/patches/ProgressiveBotSystem.patch"
 
       - name: Apply SPT 5 compatibility follow-up patches
         shell: bash
@@ -67,7 +65,7 @@ jobs:
       # the upstream generators. Stock SPT 5.0 scav raids run their full
       # length; custom shortened raids would need new timing integration.
       - name: Apply source API migrations
-        run: python3 scripts/port-followup.py
+        run: APBS_UPSTREAM_PREPORTED=1 python3 scripts/port-followup.py
 
       - name: Exclude obsolete server raid-time hooks
         id: port_ready
