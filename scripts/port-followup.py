@@ -1342,6 +1342,125 @@ assert not remaining_value_extensions, (
 )
 
 
+# SPT 5's TarkovApplication.LocalGameCreate returns an IL2CPP Task, not a
+# managed System.Threading.Tasks.Task. Bridge both directions around PBT's
+# managed async matching simulation.
+matching_file = pbt_client_root / "UI/Matching.cs"
+matching_source = matching_file.read_text(encoding="utf-8-sig")
+matching_replacements = [
+    (
+        "create?.ReturnType != typeof(Task)",
+        "create?.ReturnType != typeof(Il2CppSystem.Threading.Tasks.Task)",
+    ),
+    (
+        "method?.ReturnType != typeof(Task)",
+        "method?.ReturnType != typeof(Il2CppSystem.Threading.Tasks.Task)",
+    ),
+    (
+        "private static bool Create(TarkovApplication __instance, object[] __args, ref Task __result)",
+        "private static bool Create(TarkovApplication __instance, object[] __args, ref Il2CppSystem.Threading.Tasks.Task __result)",
+    ),
+    (
+        "private static bool FikaCreate(MethodBase __originalMethod, object[] __args, ref Task __result)",
+        "private static bool FikaCreate(MethodBase __originalMethod, object[] __args, ref Il2CppSystem.Threading.Tasks.Task __result)",
+    ),
+    (
+        '__result = Queue(__instance, settings.LocationId ?? "", () => (Task)create!.Invoke(__instance, __args), forward: true);',
+        '__result = BridgeTask(Queue(__instance, settings.LocationId ?? "", () => AwaitTask(create!.Invoke(__instance, __args) as Il2CppSystem.Threading.Tasks.Task), forward: true));',
+    ),
+    (
+        "var backend = AccessTools.TypeByName(\\"Fika.Core.Main.Utils.FikaBackendUtils\\");\n        var isServer = AccessTools.PropertyGetter(backend, \\"IsServer\\");\n        var isTransit = AccessTools.PropertyGetter(backend, \\"IsTransit\\");",
+        "var backend = FindLoadedType(\\"Fika.Core.Main.Utils.FikaBackendUtils\\");\n        var isServer = backend is null ? null : AccessTools.PropertyGetter(backend, \\"IsServer\\");\n        var isTransit = backend is null ? null : AccessTools.PropertyGetter(backend, \\"IsTransit\\");",
+    ),
+    (
+        'var method = AccessTools.TypeByName(name) is { } type ? AccessTools.Method(type, "CreateFikaGame") : null;',
+        'var method = FindLoadedType(name) is { } type ? AccessTools.Method(type, "CreateFikaGame") : null;',
+    ),
+    (
+        "Func<Task> start = () => (Task)__originalMethod.Invoke(null, __args);",
+        "Func<Task> start = () => AwaitTask(__originalMethod.Invoke(null, __args) as Il2CppSystem.Threading.Tasks.Task);",
+    ),
+    (
+        "__result = fikaHost!()\n                ? Queue(app, settings.LocationId ?? \\"\\", start)\n                : FollowHost(app, settings.LocationId ?? \\"\\", start);",
+        "__result = BridgeTask(fikaHost!()\n                ? Queue(app, settings.LocationId ?? \\"\\", start)\n                : FollowHost(app, settings.LocationId ?? \\"\\", start));",
+    ),
+]
+for old, new in matching_replacements:
+    if old not in matching_source:
+        raise RuntimeError(f"Matching SPT 5 task bridge source not found: {old[:100]}")
+    matching_source = matching_source.replace(old, new, 1)
+
+bridge_methods = """    private static Type? FindLoadedType(string fullName)
+    {
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            try
+            {
+                var type = assembly.GetType(fullName, false);
+                if (type is not null)
+                    return type;
+            }
+            catch { }
+        }
+        return null;
+    }
+
+    private static Task AwaitTask(Il2CppSystem.Threading.Tasks.Task task)
+    {
+        var source = new TaskCompletionSource<bool>();
+        if (task is null)
+        {
+            source.SetResult(true);
+            return source.Task;
+        }
+
+        task.ContinueWith((Il2CppSystem.Action<Il2CppSystem.Threading.Tasks.Task>)(completed =>
+        {
+            if (completed.IsFaulted)
+                source.TrySetException(new Exception(completed.Exception?.Message ?? "SPT local game creation failed."));
+            else if (completed.IsCanceled)
+                source.TrySetException(new Exception("SPT local game creation was cancelled."));
+            else
+                source.TrySetResult(true);
+        }));
+        return source.Task;
+    }
+
+    private static Il2CppSystem.Threading.Tasks.Task BridgeTask(Task task)
+    {
+        var source = new Il2CppSystem.Threading.Tasks.TaskCompletionSource<bool>();
+        var context = System.Threading.SynchronizationContext.Current;
+        task.ContinueWith(completed =>
+        {
+            void Complete()
+            {
+                if (completed.IsFaulted)
+                    source.TrySetException(new Il2CppSystem.Exception(completed.Exception?.GetBaseException().Message ?? "PBT matching failed."));
+                else if (completed.IsCanceled)
+                    source.TrySetException(new Il2CppSystem.Exception("PBT matching was cancelled."));
+                else
+                    source.TrySetResult(true);
+            }
+
+            if (context is null)
+                Complete();
+            else
+                context.Post(_ => Complete(), null);
+        });
+        return source.Task;
+    }
+
+"""
+if "private static bool Create(TarkovApplication __instance" not in matching_source:
+    raise RuntimeError("Matching.Create insertion point missing")
+matching_source = matching_source.replace(
+    "    private static bool Create(TarkovApplication __instance",
+    bridge_methods + "    private static bool Create(TarkovApplication __instance",
+    1,
+)
+matching_file.write_text(matching_source, encoding="utf-8")
+print("Migrated PBT matching hooks to the SPT 5 IL2CPP Task contract.")
+
 # SPT 5.0 IL2CPP contract fixes verified against the pinned GameLibs metadata.
 # EFT's Assembly-CSharp references Newtonsoft.Json 13.0.0.0. Do not compile
 # either client against NuGet Newtonsoft.Json 13.0.3.0: that creates a second
