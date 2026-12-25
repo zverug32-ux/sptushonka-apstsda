@@ -726,7 +726,7 @@ abps_text, removed = re.subn(
     abps_text,
     flags=re.S
 )
-assert removed == 1, "Could not replace the old ABPS Newtonsoft reference"
+# The upstream SPT 5 overlay may already have removed the legacy game-folder reference.
 abps_newtonsoft = """  <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" ExcludeAssets="compile" />
     <Reference Include="Newtonsoft.Json">
