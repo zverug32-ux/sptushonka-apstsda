@@ -1038,9 +1038,35 @@ jtoken_migrations = [
 for path, old, new in jtoken_migrations:
     replace(path, old, new)
 
+# SPT 5 renamed the hostility-evaluation arguments. Harmony's named
+# injection must not depend on the old "source"/"target" parameter names.
+pbt_client_root = root / "HarmonyProfiles/src/PBT.Client"
+for source_file in pbt_client_root.rglob("*.cs"):
+    source_text = source_file.read_text(encoding="utf-8-sig")
+    match = re.search(r"\\bTruceHostility\\s*\\(([^)]*)\\)", source_text)
+    if not match:
+        continue
+    parameters = match.group(1)
+    aliases = []
+    renamed = parameters
+    if re.search(r"\\bsource\\b", parameters):
+        renamed = re.sub(r"\\bsource\\b", "__0", renamed)
+        aliases.append("        var source = __0;")
+    if re.search(r"\\btarget\\b", parameters):
+        renamed = re.sub(r"\\btarget\\b", "__1", renamed)
+        aliases.append("        var target = __1;")
+    if not aliases:
+        continue
+    source_text = source_text[:match.start(1)] + renamed + source_text[match.end(1):]
+    open_brace = source_text.find("{", match.end())
+    if open_brace < 0:
+        raise RuntimeError(f"TruceHostility body not found in {source_file}")
+    source_text = source_text[:open_brace + 1] + "\\n" + "\\n".join(aliases) + source_text[open_brace + 1:]
+    source_file.write_text(source_text, encoding="utf-8")
+    print(f"Migrated SPT 5 TruceHostility argument binding in {source_file}")
+
 # Every keyed Newtonsoft lookup must use the indexer in the IL2CPP client.
 # JToken.Value<T>(object) binds to the unavailable Il2CppSystem.Object overload.
-pbt_client_root = root / "HarmonyProfiles/src/PBT.Client"
 remaining_keyed_values = []
 for source_file in pbt_client_root.rglob("*.cs"):
     source_text = source_file.read_text(encoding="utf-8-sig")
@@ -1425,9 +1451,9 @@ internal static class BtrGuard
     private static bool AddEnemyAction(BotGroupHostility __instance, IPlayer __0) =>
         __0 == null || (!IsBtrGroup(__instance?.OwnedGroup) && !IsBtr(__0));
 
-    private static bool IsEnemy(BotsGroup __instance, IPlayer player, ref bool __result)
+    private static bool IsEnemy(BotsGroup __instance, IPlayer __0, ref bool __result)
     {
-        if (!IsBtrGroup(__instance) && !IsBtr(player))
+        if (!IsBtrGroup(__instance) && !IsBtr(__0))
             return true;
 
         __result = false;
