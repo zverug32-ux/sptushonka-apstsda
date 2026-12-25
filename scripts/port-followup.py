@@ -415,39 +415,44 @@ assert n == 1, "Could not update Bot Callsigns insertion count"
 callsign_file.write_text(s, encoding="utf-8")
 
 
-# PBT SPT 5.0 client hooks: EFT renamed the explicit killer argument from
-# "aggressor" to "lastAggressor". Bind the killer by interface type/argument
-# position instead of a source parameter name. Profile-view interception is
-# optional and must not disable raid capture if its return type changes.
+# PBT SPT 5.0 client hooks. Select the overload whose first argument is
+# IPlayer. AccessTools.Method(name-only) can resolve a different overload in
+# the IL2CPP Player type. The current profile-view API returns an IL2CPP Task,
+# so keep that optional feature isolated from killer capture.
 pbt_client = root / "HarmonyProfiles/src/PBT.Client/Plugin.cs"
 s = pbt_client.read_text(encoding="utf-8-sig")
+old_killed_lookup = """            var killed = AccessTools.Method(typeof(Player), nameof(Player.OnBeenKilledByAggressor));"""
+new_killed_lookup = """            var killed = AccessTools.GetDeclaredMethods(typeof(Player)).FirstOrDefault(method =>
+                method.Name == nameof(Player.OnBeenKilledByAggressor)
+                && method.GetParameters().Length > 0
+                && method.GetParameters()[0].ParameterType == typeof(IPlayer));"""
+assert s.count(old_killed_lookup) == 1, "Unexpected PBT killer method lookup"
+s = s.replace(old_killed_lookup, new_killed_lookup, 1)
 old_guard = """                || view?.ReturnType != typeof(Task<Result<OtherPlayerProfileDescriptor>>)
                 || Array.Find(killed.GetParameters(), p => p.Name == "aggressor")?.ParameterType != typeof(IPlayer)"""
-new_guard = """                || !killed.GetParameters().Any(p => p.ParameterType == typeof(IPlayer))"""
-assert s.count(old_guard) == 1, "Unexpected PBT 4.1 killer hook validation"
+new_guard = """"""
+assert s.count(old_guard) == 1, "Unexpected PBT killer hook validation"
 s = s.replace(old_guard, new_guard, 1)
 old_view_patch = """            harmony.Patch(view, prefix: new HarmonyMethod(typeof(Plugin), nameof(View)));"""
 new_view_patch = """            if (view?.ReturnType == typeof(Task<Result<OtherPlayerProfileDescriptor>>))
                 harmony.Patch(view, prefix: new HarmonyMethod(typeof(Plugin), nameof(View)));
             else
-                Logger.LogWarning($"PBT killer profile view delay disabled; GetOtherPlayerProfile signature is {view?.ReturnType.FullName ?? "missing"}.");"""
+                log?.LogWarning("PBT killer profile view delay disabled; GetOtherPlayerProfile uses an unsupported return type.");"""
 assert s.count(old_view_patch) == 1, "Unexpected PBT profile view hook"
 s = s.replace(old_view_patch, new_view_patch, 1)
 killed_regex = r"    private static void Killed\(Player __instance, IPlayer aggressor, bool ___AggressorFound\)\s*\{.*?\n    \}\n\n    internal static bool IsBot"
-killed_method = """    private static void Killed(Player __instance, object[] __args, bool ___AggressorFound)
+killed_method = """    private static void Killed(Player __instance, IPlayer __0)
     {
-        // SPT 5.0 names this argument "lastAggressor"; __args avoids depending on
-        // game-generated parameter names and also supports static/instance variants.
-        Player victim = __args.OfType<Player>().FirstOrDefault() ?? __instance;
-        IPlayer aggressor = __args.OfType<IPlayer>().FirstOrDefault(p => !ReferenceEquals(p, victim));
-        if (victim is null || aggressor is null)
+        IPlayer aggressor = __0;
+        if (aggressor is null)
             return;
 
         if (compatible)
         {
             try
             {
-                RaidActivity.Killed(victim, aggressor, ___AggressorFound);
+                // SPT 5.0 no longer exposes the old AggressorFound injection field.
+                RaidActivity.Killed(__instance, aggressor, false);
             }
             catch (Exception ex)
             {
@@ -459,11 +464,10 @@ killed_method = """    private static void Killed(Player __instance, object[] __
             !compatible
             || captured
             || raidId.Length == 0
-            || !victim.IsYourPlayer
-            || ___AggressorFound
+            || !__instance.IsYourPlayer
             || aggressor is not Player killer
             || !IsBot(killer)
-            || killer.ProfileId == victim.ProfileId
+            || killer.ProfileId == __instance.ProfileId
             || killer.Profile.Side is not (EPlayerSide.Bear or EPlayerSide.Usec)
         )
             return;
@@ -507,3 +511,12 @@ killed_method = """    private static void Killed(Player __instance, object[] __
 s, n = re.subn(killed_regex, killed_method, s, count=1, flags=re.S)
 assert n == 1, "Could not update PBT killer capture prefix"
 pbt_client.write_text(s, encoding="utf-8")
+
+replace(
+    "HarmonyProfiles/src/PBT.Client/PBT.Client.csproj",
+    """    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(GameRoot)/EscapeFromTarkov_Data/Managed/Newtonsoft.Json.dll</HintPath>
+      <Private>false</Private>
+    </Reference>""",
+    """    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />"""
+)
