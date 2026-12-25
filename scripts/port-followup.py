@@ -999,13 +999,13 @@ before_profile = before_profile.replace(
     1,
 )
 before_profile = before_profile.replace("____reportPanel", "reportPanel")
-before_profile = before_profile.replace(
-    "    {\n",
-    """    {
-        var reportPanel = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_reportPanel")?.GetValue(__instance) as ReportPanel;
-""",
-    1,
+before_profile, count = re.subn(
+    r'(private static void BeforeProfileShown\([^)]*\)\s*\{)',
+    lambda match: match.group(1) + "\n        var reportPanel = AccessTools.Property(typeof(OtherPlayerProfileScreen), \"_reportPanel\")?.GetValue(__instance) as ReportPanel;",
+    before_profile,
+    count=1,
 )
+assert count == 1 and "var reportPanel =" in before_profile, "Could not inject SPT 5 report panel property into BeforeProfileShown"
 s = s[:before_profile_start] + before_profile + s[before_profile_end:]
 
 profile_start = s.index("    private static void ProfileShown(")
@@ -1017,13 +1017,13 @@ profile = profile.replace(
     1,
 )
 profile = profile.replace("____reportPanel", "reportPanel")
-profile = profile.replace(
-    "    {\n",
-    """    {
-        var reportPanel = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_reportPanel")?.GetValue(__instance) as ReportPanel;
-""",
-    1,
+profile, count = re.subn(
+    r'(private static void ProfileShown\([^)]*\)\s*\{)',
+    lambda match: match.group(1) + "\n        var reportPanel = AccessTools.Property(typeof(OtherPlayerProfileScreen), \"_reportPanel\")?.GetValue(__instance) as ReportPanel;",
+    profile,
+    count=1,
 )
+assert count == 1 and "var reportPanel =" in profile, "Could not inject SPT 5 report panel property into ProfileShown"
 s = s[:profile_start] + profile + s[profile_end:]
 
 lifetime_start = s.index("    private static void LifetimeShown(")
