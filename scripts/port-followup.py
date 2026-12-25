@@ -278,7 +278,7 @@ print(f"Recomputed {n} APBS data integrity hashes")
 # and fail with the available keys if a pool is actually absent or empty.
 pbt_store = root / "HarmonyProfiles/src/PBT.Server/Store/PopulationStore.cs"
 s = pbt_store.read_text(encoding="utf-8-sig")
-needle = "    private void ImportNames()\\n    {"
+needle = "    private void ImportNames()"
 helper = """    internal static BotType ResolveNamePool(BotTable botTable, string side)
     {
         string[] keys = side switch
