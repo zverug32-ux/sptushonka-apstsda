@@ -1007,6 +1007,13 @@ before_profile = before_profile.replace(
     1,
 )
 before_profile = before_profile.replace("____reportPanel", "reportPanel")
+before_profile = before_profile.replace(
+    "    {\\n        if (reportPanel != null",
+    """    {
+        var reportPanel = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_reportPanel")?.GetValue(__instance) as ReportPanel;
+        if (reportPanel != null""",
+    1,
+)
 s = s[:before_profile_start] + before_profile + s[before_profile_end:]
 
 profile_start = s.index("    private static void ProfileShown(")
@@ -1093,7 +1100,7 @@ new_gate_install = """            try
             }
             catch (Exception ex)
             {
-                Logger.LogWarning("PBT hideout access gate disabled; raid and killer capture remain active. " + ex.Message);
+                log?.LogWarning("PBT hideout access gate disabled; raid and killer capture remain active. " + ex.Message);
             }"""
 assert s.count(old_gate_install) == 1, "HideoutAccessGate install call changed"
 s = s.replace(old_gate_install, new_gate_install, 1)
@@ -1104,7 +1111,7 @@ new_btr_install = """            try
             }
             catch (Exception ex)
             {
-                Logger.LogWarning("PBT BTR guard disabled; raid and killer capture remain active. " + ex.Message);
+                log?.LogWarning("PBT BTR guard disabled; raid and killer capture remain active. " + ex.Message);
             }"""
 assert s.count(old_btr_install) == 1, "BtrGuard install call changed"
 s = s.replace(old_btr_install, new_btr_install, 1)
@@ -1115,7 +1122,7 @@ new_visit_install = """            try
             }
             catch (Exception ex)
             {
-                Logger.LogWarning("PBT hideout visit guard disabled; raid and killer capture remain active. " + ex.Message);
+                log?.LogWarning("PBT hideout visit guard disabled; raid and killer capture remain active. " + ex.Message);
             }"""
 assert s.count(old_visit_install) == 1, "HideoutVisitGuard install call changed"
 s = s.replace(old_visit_install, new_visit_install, 1)
@@ -1135,7 +1142,7 @@ namespace PBT.Client.Cheaters;
 // BotGroupHostility; the 4.x IsPlayerEnemy/AddEnemy hooks no longer exist.
 internal static class BtrGuard
 {
-    internal static void Install(Harmony harmony)
+    internal static void Install(PBT.Client.PatchRouter harmony)
     {
         var botRule = AccessTools.Method(
             typeof(CheckDeadTargetHostilityRule),
@@ -1155,7 +1162,7 @@ internal static class BtrGuard
             harmony.Patch(isEnemy, prefix: new HarmonyMethod(typeof(BtrGuard), nameof(IsEnemy)));
     }
 
-    private static bool IsBtr(IPlayer? player)
+    internal static bool IsBtr(IPlayer? player)
     {
         try
         {
@@ -1220,6 +1227,8 @@ internal static class BtrGuard
 # exposes the hideout button as a property. Keep the optional guard fail-soft.
 hideout_visit = root / "HarmonyProfiles/src/PBT.Client/UI/HideoutVisitGuard.cs"
 s = hideout_visit.read_text(encoding="utf-8-sig")
+if "using EFT;\\n" not in s:
+    s = s.replace("using System.Reflection;\\n", "using System.Reflection;\\nusing EFT;\\n", 1)
 s = s.replace(
     'm => m.Name == "Show" && m.GetParameters().Length == 4',
     'm => m.Name == "Show" && m.GetParameters().Length == 5 && m.GetParameters().Any(parameter => parameter.ParameterType == typeof(OtherPlayerProfile)) && m.GetParameters().Any(parameter => parameter.ParameterType == typeof(IEftSession))',
