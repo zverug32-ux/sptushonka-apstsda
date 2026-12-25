@@ -313,3 +313,82 @@ assert s.count(old) == 1, "Unexpected PBT name pool lookup"
 s = s.replace(old, "                var type = ResolveNamePool(bots, side);", 1)
 pbt_store.write_text(s, encoding="utf-8")
 
+
+
+# Bot Callsigns 3.0.0 still looked up the pre-5.0 "usec"/"bear" aliases.
+# SPT 5.0 stores those templates as "pmcusec"/"pmcbear". Resolve current keys
+# first, keep legacy fallbacks, and report names actually inserted.
+callsign_file = root / "BotCallsigns/BotCallsigns.cs"
+s = callsign_file.read_text(encoding="utf-8-sig")
+callsign_block = """        var botTypes = botTable.Types;
+        var usecBots = ResolveBotType(botTypes, "pmcusec", "usec");
+        var bearBots = ResolveBotType(botTypes, "pmcbear", "bear");
+
+        int usecAdded = 0;
+        int bearAdded = 0;
+        if (usecBots is not null)
+            usecAdded = PushCallsignsToBotType(usecBots, usecNames.Names, _userDefinedBotCallsignNames?.UsecNames);
+        else
+            logger.Error("[Bot Callsigns] USEC bot type not found (tried pmcusec/usec).");
+
+        if (bearBots is not null)
+            bearAdded = PushCallsignsToBotType(bearBots, bearNames.Names, _userDefinedBotCallsignNames?.BearNames);
+        else
+            logger.Error("[Bot Callsigns] BEAR bot type not found (tried pmcbear/bear).");
+
+        logger.Success($"[Bot Callsigns] Added {usecAdded} USEC names and {bearAdded} BEAR names");
+"""
+s, n = re.subn(r"        var botTypes = botTable\.Types;.*?(?=\n        // Signal to Twitch Players)", callsign_block.rstrip(), s, count=1, flags=re.S)
+assert n == 1, "Could not locate Bot Callsigns name assignment block"
+
+resolver = """    internal static BotType? ResolveBotType(Dictionary<string, BotType?> botTypes, params string[] keys)
+    {
+        foreach (var key in keys)
+        {
+            var match = botTypes.FirstOrDefault(entry =>
+                string.Equals(entry.Key, key, StringComparison.OrdinalIgnoreCase));
+            if (match.Value is not null)
+                return match.Value;
+        }
+
+        return null;
+    }
+
+"""
+needle = "    private void PushCallsignsToBotType"
+assert s.count(needle) == 1
+s = s.replace(needle, resolver + needle, 1)
+method_pattern = r"    private void PushCallsignsToBotType\(BotType botType, List<string> defaultCallsigns, List<string>\? userDefinedCallsigns\)\s*\{.*?\n    \}"
+method = """    private int PushCallsignsToBotType(BotType botType, List<string> defaultCallsigns, List<string>? userDefinedCallsigns)
+    {
+        var firstNames = botType.FirstNames ??= [];
+        int added = 0;
+
+        if (!_config.IncludeDefaultNames)
+            firstNames.Clear();
+
+        if (defaultCallsigns != null)
+        {
+            foreach (var callsign in defaultCallsigns)
+            {
+                if (firstNames.Contains(callsign)) continue;
+                firstNames.Add(callsign);
+                added++;
+            }
+        }
+
+        if (_config.EnableUserDefinedNames && userDefinedCallsigns != null)
+        {
+            foreach (var callsign in userDefinedCallsigns)
+            {
+                if (firstNames.Contains(callsign)) continue;
+                firstNames.Add(callsign);
+                added++;
+            }
+        }
+
+        return added;
+    }"""
+s, n = re.subn(method_pattern, method, s, count=1, flags=re.S)
+assert n == 1, "Could not update Bot Callsigns insertion count"
+callsign_file.write_text(s, encoding="utf-8")

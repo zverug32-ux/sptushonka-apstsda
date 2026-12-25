@@ -34,6 +34,8 @@ jobs:
           git -C upstream/BotPlacementSystem checkout --detach 8cd7f40c6d7237aa45f7bcff55aa6498357c3c3a
           git clone https://github.com/acidphantasm/progressivebotsystem-csharp.git upstream/ProgressiveBotSystem
           git -C upstream/ProgressiveBotSystem checkout --detach 42d471c52aa0ff68203b1691c01814b917253c52
+          git clone https://github.com/harmonyzt/BotCallsigns.git upstream/BotCallsigns
+          git -C upstream/BotCallsigns checkout --detach 5a8392d8008cc9f9ced57cde428409d86da5ff11
 
       - name: Decode and apply SPT 5.0.0 patches
         shell: bash
@@ -110,6 +112,16 @@ jobs:
           dotnet restore upstream/ProgressiveBotSystem/acidphantasm-progressivebotsystem.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
           dotnet build upstream/ProgressiveBotSystem/acidphantasm-progressivebotsystem.csproj --configuration Release --no-restore
 
+      - name: Restore and build Bot Callsigns
+        run: |
+          dotnet restore upstream/BotCallsigns/BotCallsigns.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
+          dotnet build upstream/BotCallsigns/BotCallsigns.csproj --configuration Release --no-restore
+
+      - name: Smoke test Bot Callsigns SPT 5 name mapping
+        run: |
+          dotnet restore tools/BotCallsignsSmoke/BotCallsignsSmoke.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
+          dotnet run --project tools/BotCallsignsSmoke/BotCallsignsSmoke.csproj --configuration Release --no-restore
+
       - name: Smoke test server patches and ABPS hostility initialization
         run: |
           dotnet restore tools/ServerPatchSmoke/ServerPatchSmoke.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
@@ -123,6 +135,7 @@ jobs:
           mkdir -p "$dist/SPT_Runtime/user/mods/PBT"
           mkdir -p "$dist/SPT_Runtime/user/mods/acidphantasm-botplacementsystem"
           mkdir -p "$dist/SPT_Runtime/user/mods/acidphantasm-progressivebotsystem"
+          mkdir -p "$dist/SPT_Runtime/user/mods/BotCallsigns"
           mkdir -p "$dist/BepInEx/plugins/PBT"
           mkdir -p "$dist/BepInEx/plugins/acidphantasm-botplacementsystem"
 
@@ -156,6 +169,16 @@ jobs:
           test -f "$dist/SPT_Runtime/user/mods/acidphantasm-botplacementsystem/acidphantasm-botplacementsystem.dll"
           test -f "$dist/BepInEx/plugins/acidphantasm-botplacementsystem/acidphantasm-botplacementsystem.dll"
           test -f "$dist/SPT_Runtime/user/mods/acidphantasm-progressivebotsystem/acidphantasm-progressivebotsystem.dll"
+
+          callsigns_dll="$(find upstream/BotCallsigns/bin/Release -type f -name 'BotCallsigns.dll' -print -quit)"
+          test -n "$callsigns_dll"
+          cp "$callsigns_dll" "$dist/SPT_Runtime/user/mods/BotCallsigns/"
+          cp -a upstream/BotCallsigns/nameData "$dist/SPT_Runtime/user/mods/BotCallsigns/"
+          git -C upstream/BotCallsigns show main:LICENSE > "$dist/SPT_Runtime/user/mods/BotCallsigns/LICENSE"
+
+          test -f "$dist/SPT_Runtime/user/mods/BotCallsigns/BotCallsigns.dll"
+          test -f "$dist/SPT_Runtime/user/mods/BotCallsigns/nameData/usec_new.json"
+          test -f "$dist/SPT_Runtime/user/mods/BotCallsigns/nameData/bear_new.json"
 
           cp UPSTREAMS.md "$dist/UPSTREAMS.txt"
           (cd "$dist" && zip -qr "$GITHUB_WORKSPACE/spt-5.0.0-mods.zip" .)
