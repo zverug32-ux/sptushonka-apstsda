@@ -547,3 +547,21 @@ replace(
     "JsonConvert.SerializeObject(new { AccountId = account })",
     "Newtonsoft.Json.JsonConvert.SerializeObject(new { AccountId = account })"
 )
+
+
+# SPT 5.0 UnparsedData exposes JToken rather than the removed JObject property.
+# Convert the game's token to text, then parse it with the managed Newtonsoft
+# reference used by the PBT client.
+replace(
+    "HarmonyProfiles/src/PBT.Client/Plugin.cs",
+    "var profile = descriptor.ToUnparsedData(Array.Empty<JsonConverter>()).JObject;",
+    """var unparsed = descriptor.ToUnparsedData(Array.Empty<JsonConverter>());
+            var profile = JObject.Parse(unparsed.JToken.ToString());"""
+)
+
+# Avoid the EFT Il2Cpp JsonConvert overload for anonymous managed objects.
+replace(
+    "HarmonyProfiles/src/PBT.Client/UI/HideoutAccessGate.cs",
+    "Newtonsoft.Json.JsonConvert.SerializeObject(new { AccountId = account })",
+    'new JObject { ["AccountId"] = account }.ToString(Formatting.None)'
+)
