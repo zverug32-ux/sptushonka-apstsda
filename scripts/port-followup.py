@@ -200,8 +200,10 @@ internal static class MenuLoadPatch
     {
         try
         {
-            var menuScreen = AccessTools.TypeByName("EFT.UI.MenuScreen")
-                ?? throw new TypeLoadException("EFT.UI.MenuScreen not found.");
+            // Resolve the concrete game type directly. AccessTools.TypeByName scans every
+            // loaded assembly and triggers ReflectionTypeLoadException on SPT 5 IL2CPP
+            // JsonConverter wrappers in Assembly-CSharp.
+            var menuScreen = typeof(EFT.UI.MenuScreen);
             var show = AccessTools.FirstMethod(menuScreen, method =>
             {
                 var parameters = method.GetParameters();
@@ -1088,7 +1090,9 @@ for source_file in pbt_client_root.rglob("*.cs"):
     print(f"Migrated SPT 5 TruceHostility positional arguments in {source_file}")
 
 # Every keyed Newtonsoft lookup must use the indexer in the IL2CPP client.
-# JToken.Value<T>(object) binds to the unavailable Il2CppSystem.Object overload.
+# JToken.Value<T>() is an extension over IEnumerable<JToken>; the IL2CPP bridge
+# exposes that as Il2CppSystem.Collections.Generic.IEnumerable and cannot bind it.
+# Use the JToken instance method ToObject<T>() for both keyed and scalar reads.
 remaining_keyed_values = []
 for source_file in pbt_client_root.rglob("*.cs"):
     source_text = source_file.read_text(encoding="utf-8-sig")
@@ -1097,6 +1101,20 @@ for source_file in pbt_client_root.rglob("*.cs"):
 assert not remaining_keyed_values, (
     "SPT 5 PBT client still contains keyed JToken.Value<T>(key) calls: "
     + ", ".join(remaining_keyed_values)
+)
+
+remaining_value_extensions = []
+for source_file in pbt_client_root.rglob("*.cs"):
+    source_text = source_file.read_text(encoding="utf-8-sig")
+    source_text, count = re.subn(r"\.Value<([^>]+)>\(\)", r".ToObject<\1>()", source_text)
+    if count:
+        source_file.write_text(source_text, encoding="utf-8")
+        print(f"Migrated {count} JToken.Value<T>() calls to ToObject<T>() in {source_file}")
+    if re.search(r"\.Value<", source_text):
+        remaining_value_extensions.append(str(source_file))
+assert not remaining_value_extensions, (
+    "SPT 5 PBT client still contains unsupported JToken.Value<T> calls: "
+    + ", ".join(remaining_value_extensions)
 )
 
 
@@ -1129,6 +1147,17 @@ for client_project in (
 # there rather than patching an incompatible return type.
 pbt_plugin = root / "HarmonyProfiles/src/PBT.Client/Plugin.cs"
 s = pbt_plugin.read_text(encoding="utf-8-sig")
+
+# Avoid AccessTools.TypeByName for an optional Fika type: it scans every loaded
+# assembly and emits ReflectionTypeLoadException for SPT 5 IL2CPP converter wrappers.
+fika_lookup_pattern = r'(?m)^([ \t]*)fikaPlayer\s*=\s*AccessTools\.TypeByName\("Fika\.Core\.Main\.Players\.FikaPlayer"\);'
+fika_lookup_replacement = r'\1fikaPlayer = AppDomain.CurrentDomain.GetAssemblies()\n\1    .Select(assembly => assembly.GetType("Fika.Core.Main.Players.FikaPlayer", false))\n\1    .FirstOrDefault(type => type is not null);'
+s, fika_count = re.subn(fika_lookup_pattern, fika_lookup_replacement, s)
+if fika_count == 0 and 'AccessTools.TypeByName("Fika.Core.Main.Players.FikaPlayer")' in s:
+    raise RuntimeError("Could not migrate PBT Fika type lookup")
+if fika_count > 1:
+    raise RuntimeError(f"Expected one PBT Fika type lookup, migrated {fika_count}")
+
 view_lookup = """            var view = AccessTools.Method(
                 typeof(ClientBackendSession),
                 nameof(ClientBackendSession.GetOtherPlayerProfile),
@@ -1389,6 +1418,19 @@ new_visit_install = """            try
 assert s.count(old_visit_install) == 1, "HideoutVisitGuard install call changed"
 s = s.replace(old_visit_install, new_visit_install, 1)
 pbt_plugin.write_text(s, encoding="utf-8")
+
+
+# Avoid a native-body collision in IL2CPP. ManualFixedUpdate shares its body
+# with unrelated rendering methods, so this optional cheater movement hook is unsafe.
+replace(
+    "HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+    """        var steer = AccessTools.Method(typeof(BotSteering), nameof(BotSteering.ManualFixedUpdate));
+        if (steer is null)
+            Plugin.Report("Cheater spinbot movement fix unavailable.");
+        else
+            harmony.Patch(steer, postfix: new HarmonyMethod(typeof(CheaterRoster), nameof(SpinMove)));""",
+    """        Plugin.Report("Cheater spinbot movement fix disabled on SPT 5; ManualFixedUpdate has a shared IL2CPP body.");"""
+)
 
 
 # The 5.0 bot hostility pipeline uses CheckDeadTargetHostilityRule and
