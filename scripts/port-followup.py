@@ -253,6 +253,7 @@ s = s[:start] + """                    if (dataSet?.Mind is not { } mind) contin
                         mind.EnemyBotTypes.Add(WildSpawnType.pmcUSEC);
                     if (!mind.EnemyBotTypes.Contains(WildSpawnType.pmcBEAR))
                         mind.EnemyBotTypes.Add(WildSpawnType.pmcBEAR);""" + s[end:]
+s = s.replace("if (pmcConfig.HostilitySettings[bot].AdditionalEnemyTypes is not null)", "pmcConfig.HostilitySettings[bot].AdditionalEnemyTypes ??= [];\n            if (pmcConfig.HostilitySettings[bot].AdditionalEnemyTypes is not null)")
 s = s.replace("foreach (var chancedEnemy in pmcConfig.HostilitySettings[bot].ChancedEnemies)", "foreach (var chancedEnemy in pmcConfig.HostilitySettings[bot].ChancedEnemies ?? [])")
 p.write_text(s, encoding="utf-8")
 
