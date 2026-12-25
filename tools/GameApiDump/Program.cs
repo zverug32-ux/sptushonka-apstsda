@@ -109,7 +109,8 @@ foreach (var file in files)
                 {
                     try
                     {
-                        Console.WriteLine($"GLOBAL API {name}::{mn} returns {SignatureNames.Method(m.DecodeSignature(provider, null))}");
+                        var globalSignature = m.DecodeSignature(new SignatureNames(), null);
+                        Console.WriteLine($"GLOBAL API {name}::{mn} returns {globalSignature.ReturnType}({string.Join(", ", globalSignature.ParameterTypes)})");
                     }
                     catch (Exception ex)
                     {
