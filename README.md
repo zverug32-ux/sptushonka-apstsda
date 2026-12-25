@@ -15,3 +15,7 @@ Open the **Actions** tab and run **SPT 5.0.0 build**, or push a change to `main`
 The build is not considered game-tested until the artifact is installed in a clean SPT 5.0.0 instance and the server/client logs are checked.
 
 See [UPSTREAMS.md](UPSTREAMS.md) for the exact source revisions and [patches/](patches/) for the compatibility changes.
+
+## SPT 5.0 port status
+
+SPT 5.0.0 removed the server `RaidTimeAdjustmentService` and `RaidChanges` model. The build excludes ABPS's two legacy hooks targeting that service; its ordinary map wave generation and late-scav generation helpers remain in source. Custom regeneration of PMC/scav waves based on the actual remaining time for a late scav raid is **not yet ported**. Do not treat this compatibility build as feature-complete until a new timing integration is implemented and tested. All five compilation steps run independently after patch application to expose remaining errors; packaging requires all five to succeed.

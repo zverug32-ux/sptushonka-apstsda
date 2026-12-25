@@ -60,27 +60,48 @@ jobs:
           git -C upstream/HarmonyProfiles apply "$GITHUB_WORKSPACE/patches/HarmonyProfiles.incremental.patch"
           git -C upstream/BotPlacementSystem apply "$GITHUB_WORKSPACE/patches/BotPlacementSystem.incremental.patch"
 
+      # SPT 5.0 removed RaidTimeAdjustmentService and RaidChanges entirely.
+      # These legacy patches cannot be registered on the new server. Preserve
+      # the upstream generators; late-scav wave rebuilding needs a new client
+      # timing integration before it can be restored.
+      - name: Exclude obsolete server raid-time hooks
+        id: port_ready
+        shell: bash
+        run: |
+          set -euo pipefail
+          for patch in AdjustWaves_Patch.cs AdjustPmcSpawns_Patch.cs; do
+            file="upstream/BotPlacementSystem/Server/Patches/$patch"
+            test -f "$file"
+            grep -q 'RaidTimeAdjustmentService' "$file"
+            rm "$file"
+          done
+
       - name: Restore and build PBT server
+        if: ${{ !cancelled() && steps.port_ready.outcome == 'success' }}
         run: |
           dotnet restore upstream/HarmonyProfiles/src/PBT.Server/PBT.Server.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
           dotnet build upstream/HarmonyProfiles/src/PBT.Server/PBT.Server.csproj --configuration Release --no-restore
 
       - name: Restore and build PBT IL2CPP client
+        if: ${{ !cancelled() && steps.port_ready.outcome == 'success' }}
         run: |
           dotnet restore upstream/HarmonyProfiles/src/PBT.Client/PBT.Client.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
           dotnet build upstream/HarmonyProfiles/src/PBT.Client/PBT.Client.csproj --configuration Release --no-restore
 
       - name: Restore and build ABPS server
+        if: ${{ !cancelled() && steps.port_ready.outcome == 'success' }}
         run: |
           dotnet restore upstream/BotPlacementSystem/Server/acidphantasm-botplacementsystem.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
           dotnet build upstream/BotPlacementSystem/Server/acidphantasm-botplacementsystem.csproj --configuration Release --no-restore
 
       - name: Restore and build ABPS IL2CPP client
+        if: ${{ !cancelled() && steps.port_ready.outcome == 'success' }}
         run: |
           dotnet restore upstream/BotPlacementSystem/Client/acidphantasm-botplacementsystem.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
           dotnet build upstream/BotPlacementSystem/Client/acidphantasm-botplacementsystem.csproj --configuration Release --no-restore
 
       - name: Restore and build APBS server
+        if: ${{ !cancelled() && steps.port_ready.outcome == 'success' }}
         run: |
           dotnet restore upstream/ProgressiveBotSystem/acidphantasm-progressivebotsystem.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
           dotnet build upstream/ProgressiveBotSystem/acidphantasm-progressivebotsystem.csproj --configuration Release --no-restore
