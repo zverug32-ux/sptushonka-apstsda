@@ -1151,7 +1151,7 @@ s = pbt_plugin.read_text(encoding="utf-8-sig")
 # Avoid AccessTools.TypeByName for an optional Fika type: it scans every loaded
 # assembly and emits ReflectionTypeLoadException for SPT 5 IL2CPP converter wrappers.
 fika_lookup_pattern = r'(?m)^([ \t]*)fikaPlayer\s*=\s*AccessTools\.TypeByName\("Fika\.Core\.Main\.Players\.FikaPlayer"\);'
-fika_lookup_replacement = r'\1var fikaChainloader = BepInEx.Unity.IL2CPP.IL2CPPChainloader.Instance;\n\1if (fikaChainloader is not null && fikaChainloader.Plugins.TryGetValue("com.fika.core", out var fikaInfo))\n\1    fikaPlayer = fikaInfo.Instance?.GetType().Assembly.GetType("Fika.Core.Main.Players.FikaPlayer");'
+fika_lookup_replacement = r'\1fikaPlayer = AppDomain.CurrentDomain.GetAssemblies()\n\1    .Select(assembly => assembly.GetType("Fika.Core.Main.Players.FikaPlayer", false))\n\1    .FirstOrDefault(type => type is not null);'
 s, fika_count = re.subn(fika_lookup_pattern, fika_lookup_replacement, s)
 if fika_count == 0 and 'AccessTools.TypeByName("Fika.Core.Main.Players.FikaPlayer")' in s:
     raise RuntimeError("Could not migrate PBT Fika type lookup")
