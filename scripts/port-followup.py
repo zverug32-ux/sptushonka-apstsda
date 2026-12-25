@@ -284,6 +284,23 @@ assert n == 44, f"Unexpected APBS manifest count: {n}"
 manifest.write_text(source, encoding="utf-8")
 print(f"Recomputed {n} APBS data integrity hashes")
 
+# The native 5.0x-dev project references a developer-local DataValidation DLL
+# that is not part of this source checkout. The manifest has just been
+# regenerated above, so remove only that redundant pre-build target.
+if os.environ.get("APBS_UPSTREAM_PREPORTED") == "1":
+    project = root / "ProgressiveBotSystem/acidphantasm-progressivebotsystem.csproj"
+    project_text = project.read_text(encoding="utf-8-sig")
+    project_text, n = re.subn(
+        r'\s*<Target Name="GenerateJsonHashes".*?</Target>\s*',
+        "\n",
+        project_text,
+        count=1,
+        flags=re.S
+    )
+    assert n == 1, "Expected native APBS DataValidation pre-build target"
+    project.write_text(project_text, encoding="utf-8")
+
+
 
 # The SPT 5.0 APBS port removes the obsolete template-bound parameter from
 # GenerateBotLevel.Prefix and supplies the full range internally. Teach PBT's
