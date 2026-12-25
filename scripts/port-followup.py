@@ -124,6 +124,47 @@ s = s.replace("JsonConvert.DeserializeObject<Dictionary<string, Dictionary<strin
 assert "JsonConvert." not in s
 p.write_text(s, encoding="utf-8")
 
+# MenuLoadPatch previously enumerated every EFT type through PatchConstants.EftTypes.
+# Some SPT 5 IL2CPP converter wrappers throw TypeLoadException during that scan.
+# Retain the loadable types and resolve the RequestBuilds target without aborting
+# the entire APBS plugin if unrelated converter wrappers cannot be materialized.
+menu_load = root / "BotPlacementSystem/Client/Patches/MenuLoadPatch.cs"
+s = menu_load.read_text(encoding="utf-8-sig")
+old_target = """        Type type = PatchConstants.EftTypes.Single(
+            t => !t.IsAbstract &&
+                 typeof(ClientBackendSession).IsAssignableFrom(t) &&
+                 t.GetMethod("RequestBuilds") != null);
+        return AccessTools.Method(type, "RequestBuilds");"""
+new_target = """        Type[] eftTypes;
+        try
+        {
+            eftTypes = typeof(ClientBackendSession).Assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException ex)
+        {
+            eftTypes = ex.Types.OfType<Type>().ToArray();
+        }
+        catch (Exception ex)
+        {
+            Plugin.LogSource.LogWarning("APBS MenuLoadPatch skipped: could not enumerate loadable EFT types. " + ex.Message);
+            return null!;
+        }
+
+        var type = eftTypes.FirstOrDefault(t =>
+            !t.IsAbstract &&
+            typeof(ClientBackendSession).IsAssignableFrom(t) &&
+            t.GetMethod("RequestBuilds") != null);
+        if (type is null)
+        {
+            Plugin.LogSource.LogWarning("APBS MenuLoadPatch skipped: no ClientBackendSession RequestBuilds target found.");
+            return null!;
+        }
+
+        return AccessTools.Method(type, "RequestBuilds");"""
+assert s.count(old_target) == 1, "Unexpected APBS MenuLoadPatch target lookup"
+s = s.replace(old_target, new_target, 1)
+menu_load.write_text(s, encoding="utf-8")
+
 (root / "BotPlacementSystem/Client/Utils/ManagedTaskExtensions.cs").write_text("""
 using System;
 using System.Threading.Tasks;
@@ -610,8 +651,8 @@ pbt_client.write_text(s, encoding="utf-8")
 
 pbt_project = root / "HarmonyProfiles/src/PBT.Client/PBT.Client.csproj"
 project_text = pbt_project.read_text(encoding="utf-8-sig")
-# Compile against the package assembly but do not deploy it: EFT's own
-# Newtonsoft.Json is the runtime implementation expected by Assembly-CSharp.
+# PBT's Newtonsoft usage resolves through the SPT 5 GameLibs compile reference.
+# Never add a standalone NuGet copy that can shadow the runtime IL2CPP bridge.
 project_text = re.sub(
     r'\s*<PackageReference Include="Newtonsoft\.Json"[^>]*/>',
     "",
@@ -623,16 +664,6 @@ project_text = re.sub(
     project_text,
     flags=re.S
 )
-newtonsoft_items = """  <ItemGroup>
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" ExcludeAssets="compile" />
-    <Reference Include="Newtonsoft.Json">
-      <HintPath>$(NuGetPackageRoot)newtonsoft.json/13.0.3/lib/net6.0/Newtonsoft.Json.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-  </ItemGroup>
-"""
-project_text, n = re.subn(r"</Project>", newtonsoft_items + "</Project>", project_text, count=1)
-assert n == 1, "Could not add PBT client Newtonsoft compile reference"
 pbt_project.write_text(project_text, encoding="utf-8")
 
 
@@ -720,23 +751,19 @@ replace(
 # copy that could shadow EFT runtime assemblies.
 abps_project = root / "BotPlacementSystem/Client/acidphantasm-botplacementsystem.csproj"
 abps_text = abps_project.read_text(encoding="utf-8-sig")
-abps_text, removed = re.subn(
+# BossSpawnTracking was migrated to System.Text.Json; APBS client must not
+# introduce a second Newtonsoft implementation into the IL2CPP process.
+abps_text = re.sub(
+    r'\s*<PackageReference Include="Newtonsoft\.Json"[^>]*/>',
+    "",
+    abps_text
+)
+abps_text = re.sub(
     r'\s*<Reference Include="Newtonsoft\.Json">.*?</Reference>',
     "",
     abps_text,
     flags=re.S
 )
-# The upstream SPT 5 overlay may already have removed the legacy game-folder reference.
-abps_newtonsoft = """  <ItemGroup>
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" ExcludeAssets="compile" />
-    <Reference Include="Newtonsoft.Json">
-      <HintPath>$(NuGetPackageRoot)newtonsoft.json/13.0.3/lib/net6.0/Newtonsoft.Json.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-  </ItemGroup>
-"""
-abps_text, n = re.subn(r"</Project>", abps_newtonsoft + "</Project>", abps_text, count=1)
-assert n == 1, "Could not add SPT 5 Newtonsoft compile reference to ABPS client"
 abps_project.write_text(abps_text, encoding="utf-8")
 
 # EFT exposes its own Il2Cpp JsonConvert overloads in the client namespace.
