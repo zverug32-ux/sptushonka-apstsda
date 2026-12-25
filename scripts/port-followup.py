@@ -1053,7 +1053,7 @@ replace(
         try
         {
             var response = JObject.Parse(await RequestHandler.GetJsonAsync("/pbt/world/maps"));
-            if (response.Value<int>("ProtocolVersion") != 1 || response["Maps"] is not JObject maps)
+            if (response["ProtocolVersion"]!.Value<int>() != 1 || response["Maps"] is not JObject maps)
             {
                 return;
             }
@@ -1062,9 +1062,9 @@ replace(
             foreach (var map in maps.Properties())
                 next[map.Name] = new Stat
                 {
-                    Share = map.Value.Value<double>("Share"),
-                    QueueSeconds = map.Value.Value<int>("QueueSeconds"),
-                    WeeklyBoss = map.Value.Value<bool>("WeeklyBoss"),
+                    Share = map.Value["Share"]!.Value<double>(),
+                    QueueSeconds = map.Value["QueueSeconds"]!.Value<int>(),
+                    WeeklyBoss = map.Value["WeeklyBoss"]!.Value<bool>(),
                 };
             stats = next;
             changed = true;
