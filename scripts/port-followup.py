@@ -636,6 +636,121 @@ assert n == 1, "Could not add PBT client Newtonsoft compile reference"
 pbt_project.write_text(project_text, encoding="utf-8")
 
 
+# SPT 5.0 changed the death-screen Show overload. Find it by the stable
+# Profile/ExitStatus arguments and read arguments by runtime type.
+replace(
+    "HarmonyProfiles/src/PBT.Client/UI/DeathProfileUi.cs",
+    """        var show = AccessTools.Method(
+            typeof(SessionResultExitStatus),
+            nameof(SessionResultExitStatus.Show),
+            new[]
+            {
+                typeof(Profile),
+                typeof(PlayerVisualRepresentation),
+                typeof(ESideType),
+                typeof(ExitStatus),
+                typeof(TimeSpan),
+                typeof(IEftSession),
+                typeof(bool),
+            }
+        );""",
+    """        var show = AccessTools.FirstMethod(
+            typeof(SessionResultExitStatus),
+            method => method.Name == nameof(SessionResultExitStatus.Show)
+                && method.GetParameters().Any(parameter => parameter.ParameterType == typeof(Profile))
+                && method.GetParameters().Any(parameter => parameter.ParameterType == typeof(ExitStatus))
+        );"""
+)
+replace(
+    "HarmonyProfiles/src/PBT.Client/UI/DeathProfileUi.cs",
+    """        Profile __0,
+        ExitStatus __3,
+        IEftSession __5,""",
+    """        object[] __args,"""
+)
+replace(
+    "HarmonyProfiles/src/PBT.Client/UI/DeathProfileUi.cs",
+    "            var aggressor = __0.EftStats?.Aggressor;",
+    """            var profile = __args.OfType<Profile>().FirstOrDefault();
+            var status = __args.OfType<ExitStatus>().FirstOrDefault();
+            var session = __args.OfType<IEftSession>().FirstOrDefault();
+            var aggressor = profile?.EftStats?.Aggressor;"""
+)
+replace(
+    "HarmonyProfiles/src/PBT.Client/UI/DeathProfileUi.cs",
+    "__3 != ExitStatus.Killed",
+    "status != ExitStatus.Killed"
+)
+replace(
+    "HarmonyProfiles/src/PBT.Client/UI/DeathProfileUi.cs",
+    """            )
+                return;
+
+            var menu =""",
+    """            )
+                return;
+            if (session is null)
+            {
+                Plugin.Report("Killer profile menu unavailable; SPT death screen did not expose an IEftSession argument.");
+                return;
+            }
+
+            var menu ="""
+)
+replace(
+    "HarmonyProfiles/src/PBT.Client/UI/DeathProfileUi.cs",
+    "                __5,",
+    "                session,"
+)
+replace(
+    "HarmonyProfiles/src/PBT.Client/Plugin.cs",
+    "            DeathProfileUi.Install(harmony);",
+    """            try
+            {
+                DeathProfileUi.Install(harmony);
+            }
+            catch (Exception ex)
+            {
+                log?.LogWarning("PBT death-screen UI disabled; raid and killer capture hooks remain active. " + ex.Message);
+            }"""
+)
+
+# ABPS references EFT JsonConverter subclasses in Assembly-CSharp. Compile
+# against the same Newtonsoft contract as SPT 5/PBT, without shipping a private
+# copy that could shadow EFT runtime assemblies.
+abps_project = root / "BotPlacementSystem/Client/acidphantasm-botplacementsystem.csproj"
+abps_text = abps_project.read_text(encoding="utf-8-sig")
+abps_text = re.sub(
+    r"\\s*<Reference Include=\"Newtonsoft\\.Json\">.*?</Reference>",
+    "",
+    abps_text,
+    flags=re.S
+)
+abps_newtonsoft = """  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" ExcludeAssets="compile" />
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(NuGetPackageRoot)newtonsoft.json/13.0.3/lib/net6.0/Newtonsoft.Json.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+"""
+abps_text, n = re.subn(r"</Project>", abps_newtonsoft + "</Project>", abps_text, count=1)
+assert n == 1, "Could not add SPT 5 Newtonsoft compile reference to ABPS client"
+abps_project.write_text(abps_text, encoding="utf-8")
+replace(
+    "BotPlacementSystem/Client/Plugin.cs",
+    "        LogSource = Logger;",
+    """        LogSource = Logger;
+        var eftAssembly = typeof(Player).Assembly;
+        var expectedNewtonsoft = eftAssembly.GetReferencedAssemblies()
+            .FirstOrDefault(reference => reference.Name == "Newtonsoft.Json");
+        var loadedNewtonsoft = typeof(Newtonsoft.Json.JsonConverter).Assembly;
+        LogSource.LogInfo(
+            $"[ABPS] Assembly-CSharp expects Newtonsoft.Json {expectedNewtonsoft?.Version}; " +
+            $"runtime loaded {loadedNewtonsoft.GetName().Version} from {loadedNewtonsoft.Location}."
+        );"""
+)
+
 # EFT exposes its own Il2Cpp JsonConvert overloads in the client namespace.
 # Force the managed Newtonsoft serializer for this plain HTTP JSON payload.
 replace(
