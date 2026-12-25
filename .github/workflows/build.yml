@@ -142,7 +142,6 @@ jobs:
           cp -a upstream/HarmonyProfiles/src/PBT.Server/bin/Release/net10.0/. "$dist/SPT_Runtime/user/mods/PBT/"
           cp -a upstream/HarmonyProfiles/src/PBT.Server/wwwroot "$dist/SPT_Runtime/user/mods/PBT/" 2>/dev/null || true
           cp upstream/HarmonyProfiles/src/PBT.Client/bin/Release/net10.0/PBT.Client.dll "$dist/BepInEx/plugins/PBT/"
-          python3 scripts/copy-managed-json.py "$dist/BepInEx/plugins/PBT"
 
           cp -a upstream/BotPlacementSystem/Server/bin/Release/acidphantasm-botplacementsystem/. "$dist/SPT_Runtime/user/mods/acidphantasm-botplacementsystem/"
           cp -a upstream/BotPlacementSystem/Server/Defaults "$dist/SPT_Runtime/user/mods/acidphantasm-botplacementsystem/" 2>/dev/null || true
@@ -165,7 +164,6 @@ jobs:
 
           test -f "$dist/SPT_Runtime/user/mods/PBT/PBT.Server.dll"
           test -f "$dist/BepInEx/plugins/PBT/PBT.Client.dll"
-          test -f "$dist/BepInEx/plugins/PBT/Newtonsoft.Json.dll"
           test -f "$dist/SPT_Runtime/user/mods/acidphantasm-botplacementsystem/acidphantasm-botplacementsystem.dll"
           test -f "$dist/BepInEx/plugins/acidphantasm-botplacementsystem/acidphantasm-botplacementsystem.dll"
           test -f "$dist/SPT_Runtime/user/mods/acidphantasm-progressivebotsystem/acidphantasm-progressivebotsystem.dll"
@@ -195,6 +193,9 @@ jobs:
           prefix = "SPT_Runtime/user/mods/BotCallsigns/nameData/"
           required = ("usec_new.json", "bear_new.json")
           with zipfile.ZipFile(archive_path) as archive:
+              private_json = [name for name in archive.namelist() if name.startswith("BepInEx/plugins/") and name.endswith("/Newtonsoft.Json.dll")]
+              if private_json:
+                  raise SystemExit(f"Do not bundle private Newtonsoft.Json beside EFT IL2CPP converters: {private_json}")
               for filename in required:
                   entry = prefix + filename
                   try:

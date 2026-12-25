@@ -413,3 +413,97 @@ method = """    private int PushCallsignsToBotType(BotType botType, List<string>
 s, n = re.subn(method_pattern, method, s, count=1, flags=re.S)
 assert n == 1, "Could not update Bot Callsigns insertion count"
 callsign_file.write_text(s, encoding="utf-8")
+
+
+# PBT SPT 5.0 client hooks: EFT renamed the explicit killer argument from
+# "aggressor" to "lastAggressor". Bind the killer by interface type/argument
+# position instead of a source parameter name. Profile-view interception is
+# optional and must not disable raid capture if its return type changes.
+pbt_client = root / "HarmonyProfiles/src/PBT.Client/Plugin.cs"
+s = pbt_client.read_text(encoding="utf-8-sig")
+old_guard = """                || view?.ReturnType != typeof(Task<Result<OtherPlayerProfileDescriptor>>)
+                || Array.Find(killed.GetParameters(), p => p.Name == "aggressor")?.ParameterType != typeof(IPlayer)"""
+new_guard = """                || !killed.GetParameters().Any(p => p.ParameterType == typeof(IPlayer))"""
+assert s.count(old_guard) == 1, "Unexpected PBT 4.1 killer hook validation"
+s = s.replace(old_guard, new_guard, 1)
+old_view_patch = """            harmony.Patch(view, prefix: new HarmonyMethod(typeof(Plugin), nameof(View)));"""
+new_view_patch = """            if (view?.ReturnType == typeof(Task<Result<OtherPlayerProfileDescriptor>>))
+                harmony.Patch(view, prefix: new HarmonyMethod(typeof(Plugin), nameof(View)));
+            else
+                Logger.LogWarning($"PBT killer profile view delay disabled; GetOtherPlayerProfile signature is {view?.ReturnType.FullName ?? "missing"}.");"""
+assert s.count(old_view_patch) == 1, "Unexpected PBT profile view hook"
+s = s.replace(old_view_patch, new_view_patch, 1)
+killed_regex = r"    private static void Killed\(Player __instance, IPlayer aggressor, bool ___AggressorFound\)\s*\{.*?\n    \}\n\n    internal static bool IsBot"
+killed_method = """    private static void Killed(Player __instance, object[] __args, bool ___AggressorFound)
+    {
+        // SPT 5.0 names this argument "lastAggressor"; __args avoids depending on
+        // game-generated parameter names and also supports static/instance variants.
+        Player victim = __args.OfType<Player>().FirstOrDefault() ?? __instance;
+        IPlayer aggressor = __args.OfType<IPlayer>().FirstOrDefault(p => !ReferenceEquals(p, victim));
+        if (victim is null || aggressor is null)
+            return;
+
+        if (compatible)
+        {
+            try
+            {
+                RaidActivity.Killed(victim, aggressor, ___AggressorFound);
+            }
+            catch (Exception ex)
+            {
+                Report("Raid death observation failed: " + ex.Message);
+            }
+        }
+
+        if (
+            !compatible
+            || captured
+            || raidId.Length == 0
+            || !victim.IsYourPlayer
+            || ___AggressorFound
+            || aggressor is not Player killer
+            || !IsBot(killer)
+            || killer.ProfileId == victim.ProfileId
+            || killer.Profile.Side is not (EPlayerSide.Bear or EPlayerSide.Usec)
+        )
+            return;
+        try
+        {
+            // Never serialize live Unity item objects directly.
+            var descriptor = new ProfileDescriptor(killer.Profile, VisualsOnlySearchController.Instance);
+            var profile = descriptor.ToUnparsedData(Array.Empty<JsonConverter>()).JObject;
+            if (
+                profile["Inventory"] is not JObject inventory
+                || inventory["equipment"] is not JValue equipmentId
+                || inventory["items"] is not JArray items
+            )
+                throw new InvalidOperationException("Native descriptor did not provide equipment and items.");
+            if (!int.TryParse(killer.Profile.AccountId, out int accountId))
+                throw new InvalidOperationException("Killer account ID is not numeric.");
+            var payload = new JObject
+            {
+                ["ProtocolVersion"] = 1,
+                ["RaidId"] = raidId,
+                ["RuntimeProfileId"] = killer.ProfileId,
+                ["AccountId"] = accountId,
+                ["Equipment"] = EquipmentTree(equipmentId, items),
+                ["Customization"] = profile["Customization"]?.DeepClone() ?? new JObject(),
+            };
+
+            // Finish all access to game objects on this thread; the asynchronous upload owns only text.
+            string body = payload.ToString(Formatting.None);
+            captured = true;
+            pendingAccount = accountId.ToString();
+            pendingProfile = killer.ProfileId;
+            pendingUpload = Upload(body);
+        }
+        catch (Exception ex)
+        {
+            log?.LogWarning("PBT killer capture failed; generated loadout remains available. " + ex);
+        }
+    }
+
+    internal static bool IsBot"""
+s, n = re.subn(killed_regex, killed_method, s, count=1, flags=re.S)
+assert n == 1, "Could not update PBT killer capture prefix"
+pbt_client.write_text(s, encoding="utf-8")

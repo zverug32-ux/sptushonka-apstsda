@@ -26,26 +26,48 @@ foreach (var file in files)
         using var pe = new PEReader(File.OpenRead(file));
         if (!pe.HasMetadata) continue;
         var md = pe.GetMetadataReader();
+        if (Path.GetFileName(file).Equals("Assembly-CSharp.dll", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var reference in md.AssemblyReferences)
+            {
+                var assemblyReference = md.GetAssemblyReference(reference);
+                if (md.GetString(assemblyReference.Name) == "Newtonsoft.Json")
+                    Console.WriteLine("REF Assembly-CSharp -> Newtonsoft.Json " + assemblyReference.Version);
+            }
+        }
+        if (Path.GetFileName(file).Equals("Newtonsoft.Json.dll", StringComparison.OrdinalIgnoreCase))
+            Console.WriteLine("ASSEMBLY Newtonsoft.Json " + md.GetAssemblyDefinition().Version + " [" + file + "]");
         foreach (var h in md.TypeDefinitions)
         {
             var t = md.GetTypeDefinition(h);
             var name = md.GetString(t.Name);
             var parent = t.GetDeclaringType();
             var parentName = parent.IsNil ? "" : md.GetString(md.GetTypeDefinition(parent).Name);
-            if (!(name is "BotBossSpawn" or "BotSpawner" or "NonWavesSpawnScenario" or "Effects" or "EffectsCommutator" or "AbstractGame" or "GameTimer" or "BaseLocalGame`1" or "BotSpawnBossAndGroupParams" or "BotsGroup" or "IBotCreator" or "ICameraManager" or "BotCreationData" or "BotSpawnParams" or "BotOwner" || parentName is "BotBossSpawn" or "BotSpawner")) continue;
+            var ns = md.GetString(t.Namespace);
+            bool pbtApi = ns == "EFT" && name is "Player" or "GameWorld" or "ClientBackendSession";
+            if (!(name is "BotBossSpawn" or "BotSpawner" or "NonWavesSpawnScenario" or "Effects" or "EffectsCommutator" or "AbstractGame" or "GameTimer" or "BaseLocalGame`1" or "BotSpawnBossAndGroupParams" or "BotsGroup" or "IBotCreator" or "ICameraManager" or "BotCreationData" or "BotSpawnParams" or "BotOwner" || parentName is "BotBossSpawn" or "BotSpawner" || pbtApi)) continue;
             Console.WriteLine($"API {Path.GetFileName(file)}: {md.GetString(t.Namespace)}.{parentName}{(parentName.Length > 0 ? "+" : "")}{name}");
-            foreach (var f in t.GetFields()) Console.WriteLine("  F " + md.GetString(md.GetFieldDefinition(f).Name));
+            foreach (var f in t.GetFields())
+            {
+                var fieldName = md.GetString(md.GetFieldDefinition(f).Name);
+                if (name == "Player" && !fieldName.Contains("Aggressor", StringComparison.OrdinalIgnoreCase)) continue;
+                Console.WriteLine("  F " + fieldName);
+            }
             foreach (var mh in t.GetMethods())
             {
                 var m = md.GetMethodDefinition(mh);
                 var mn = md.GetString(m.Name);
+                if (name == "Player" && mn != "OnBeenKilledByAggressor") continue;
+                if (name == "GameWorld" && mn is not ("OnGameStarted" or "RegisterPlayer" or "UnregisterPlayer" or "Dispose")) continue;
+                if (name == "ClientBackendSession" && mn != "GetOtherPlayerProfile") continue;
                 if (mn.StartsWith("get_") && (name is "BotOwner" or "BotCreationData")) continue;
                 try
                 {
                     var sig = m.DecodeSignature(new SignatureNames(), null);
                     var parameters = m.GetParameters().Select(x => md.GetParameter(x)).Where(x => x.SequenceNumber > 0).OrderBy(x => x.SequenceNumber).ToArray();
                     var ps = sig.ParameterTypes.Select((x, i) => x + (i < parameters.Length ? " " + md.GetString(parameters[i].Name) : ""));
-                    Console.WriteLine("  M " + sig.ReturnType + " " + mn + "(" + string.Join(", ", ps) + ")");
+                    var methodKind = (m.Attributes & System.Reflection.MethodAttributes.Static) != 0 ? "static " : "instance ";
+                    Console.WriteLine("  M " + methodKind + sig.ReturnType + " " + mn + "(" + string.Join(", ", ps) + ")");
                 }
                 catch { Console.WriteLine("  M " + mn); }
             }
