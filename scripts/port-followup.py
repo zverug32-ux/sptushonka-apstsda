@@ -1295,4 +1295,56 @@ s = s.replace(
     'm => m.Name == "Show" && m.GetParameters().Length == 5 && m.GetParameters().Any(parameter => parameter.ParameterType == typeof(OtherPlayerProfile)) && m.GetParameters().Any(parameter => parameter.ParameterType == typeof(IEftSession))',
 )
 s = s.replace("HideoutButton?.FieldType", "HideoutButton?.PropertyType")
+s = s.replace(
+    "private static DefaultUIButton? disabled;",
+    "private static object? disabled;\\n    private static bool disabledInteractive;\\n    private static string disabledTooltip = string.Empty;"
+)
+s = s.replace(
+    "HideoutButton?.PropertyType != typeof(DefaultUIButton)",
+    "HideoutButton?.PropertyType != typeof(DefaultUiButtonNewStyle)"
+)
+profile_start = s.index("    private static void ProfileShown(")
+profile_end = s.index("    private static bool BeforeLoad()", profile_start)
+new_profile = """    private static void ProfileShown(OtherPlayerProfileScreen __instance)
+    {
+        try
+        {
+            var button = HideoutButton.GetValue(__instance);
+            if (button == null)
+                return;
+
+            var type = button.GetType();
+            var interactive = AccessTools.Property(type, "IsInteractive");
+            var tooltip = AccessTools.Property(type, "_tooltip");
+            var setAvailability = AccessTools.Method(type, "SetAvailability", new[] { typeof(bool), typeof(string) });
+            if (interactive == null || setAvailability == null)
+                throw new MissingMemberException("DefaultUiButtonNewStyle availability contract unavailable.");
+
+            if (!sessionEnd)
+            {
+                if (ReferenceEquals(button, disabled))
+                {
+                    setAvailability.Invoke(button, new object[] { disabledInteractive, disabledTooltip });
+                    disabled = null;
+                }
+                return;
+            }
+
+            var isInteractive = (bool)(interactive.GetValue(button) ?? false);
+            if (!isInteractive)
+                return;
+
+            disabled = button;
+            disabledInteractive = isInteractive;
+            disabledTooltip = tooltip?.GetValue(button) as string ?? string.Empty;
+            setAvailability.Invoke(button, new object[] { false, Reason });
+        }
+        catch (Exception ex)
+        {
+            Plugin.Report("Hideout visit guard failed: " + ex.Message);
+        }
+    }
+
+"""
+s = s[:profile_start] + new_profile + s[profile_end:]
 hideout_visit.write_text(s, encoding="utf-8")
