@@ -188,32 +188,40 @@ using System.Reflection;
 using BotPlacementSystemClient.Spawning;
 using BotPlacementSystemClient.Utils;
 using HarmonyLib;
-using SPT.Reflection.Patching;
 
 namespace BotPlacementSystemClient.Patches;
 
-public class MenuLoadPatch : ModulePatch
+internal static class MenuLoadPatch
 {
+    private static Harmony harmony;
     private static bool requested;
 
-    protected override MethodBase GetTargetMethod()
+    internal static void Install()
     {
-        var menuScreen = AccessTools.TypeByName("EFT.UI.MenuScreen")
-            ?? throw new TypeLoadException("EFT.UI.MenuScreen not found.");
-        var show = AccessTools.FirstMethod(menuScreen, method =>
+        try
         {
-            var parameters = method.GetParameters();
-            return method.Name == "Show"
-                && parameters.Length == 1
-                && parameters[0].ParameterType.Name == "MainMenuBaseScreenController";
-        });
-        return show ?? throw new MissingMethodException(
-            "SPT 5.0 MenuScreen.Show(MainMenuBaseScreenController) not found."
-        );
+            var menuScreen = AccessTools.TypeByName("EFT.UI.MenuScreen")
+                ?? throw new TypeLoadException("EFT.UI.MenuScreen not found.");
+            var show = AccessTools.FirstMethod(menuScreen, method =>
+            {
+                var parameters = method.GetParameters();
+                return method.Name == "Show"
+                    && parameters.Length == 1
+                    && parameters[0].ParameterType.Name == "MainMenuBaseScreenController";
+            });
+            if (show is null)
+                throw new MissingMethodException("SPT 5.0 MenuScreen.Show(MainMenuBaseScreenController) not found.");
+
+            harmony = new Harmony("com.acidphantasm.botplacementsystem.menuload");
+            harmony.Patch(show, postfix: new HarmonyMethod(typeof(MenuLoadPatch), nameof(Postfix)));
+        }
+        catch (Exception ex)
+        {
+            Plugin.LogSource.LogWarning("APBS menu progression load hook disabled: " + ex.Message);
+        }
     }
 
-    [PatchPostfix]
-    public static void Postfix()
+    private static void Postfix()
     {
         if (requested)
             return;
@@ -222,6 +230,11 @@ public class MenuLoadPatch : ModulePatch
     }
 }
 """, encoding="utf-8")
+replace(
+    "BotPlacementSystem/Client/Plugin.cs",
+    "new MenuLoadPatch().Enable();",
+    "MenuLoadPatch.Install();"
+)
 
 
 # SPT 5.0 native spawn API: verified against restored Assembly-CSharp metadata.
