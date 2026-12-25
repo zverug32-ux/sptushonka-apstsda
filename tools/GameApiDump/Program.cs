@@ -54,7 +54,12 @@ foreach (var file in files)
             "OtherPlayerProfileScreen",
             "OverallStatsPanel",
             "ReportPanel",
-            "ExitStatusScreenController"
+            "ExitStatusScreenController",
+            "CheckDeadTargetHostilityRule",
+            "ReportButton",
+            "ComplementaryButton",
+            "DefaultUiButtonNewStyle",
+            "MenuScreen"
         };
         foreach (var h in md.TypeDefinitions)
         {
