@@ -132,3 +132,27 @@ internal static class ManagedTaskExtensions
     }
 }
 """, encoding="utf-8")
+
+# SPT 5.0 native spawn API: verified against restored Assembly-CSharp metadata.
+boss_patch = "BotPlacementSystem/Client/Patches/BossProgressiveRegressivePatch.cs"
+replace(boss_patch, "nameof(BotSpawner.method_10)", "nameof(BotSpawner.ActivateBotFromPool)")
+p = root / boss_patch
+s = p.read_text(encoding="utf-8-sig")
+s, n = re.subn(r"private static void PatchPostfix\([^\n]*\)", "private static void PatchPostfix(BotCreationData data)", s)
+assert n == 1
+p.write_text(s, encoding="utf-8")
+
+replace(client, "zone, @class.shallBeGroup, new Func<BotOwner, BotZone, BotsGroup>(GetGroupAndSetEnemies)", "zone, new BotSpawnBossAndGroupParams(@class.data.IsBossOrFollowerByTime(), @class.shallBeGroup), new Func<BotOwner, BotZone, BotSpawnBossAndGroupParams, BotsGroup>(GetGroupAndSetEnemies)")
+replace(client, "GetGroupAndSetEnemies(BotOwner bot, BotZone zone)", "GetGroupAndSetEnemies(BotOwner bot, BotZone zone, BotSpawnBossAndGroupParams groupParams)")
+p = root / client
+s = p.read_text(encoding="utf-8-sig")
+s, n = re.subn(r"foreach\s*\(var botOwner in _botSpawner\.GetBotEnemiesList\(bot\)\)\s*\{\s*botOwners\.Add\(botOwner\);\s*\}", "", s)
+assert n == 1
+s, n = re.subn(r"_botSpawner\.SetBotAsEnemy\(bot\);", "", s)
+assert n == 2
+s, n = re.subn(r"new BotsGroup\(zone, _botSpawner\.BotGame, bot, botOwners, _botSpawner\._deadBodiesController, _botSpawner\._allPlayers, true\)", "_botSpawner.CreateNewGroup(bot, zone, true)", s)
+assert n == 1
+s, n = re.subn(r"_botSpawner\.Groups\.Add\(zone, side, botsGroup, true\);", "", s)
+assert n == 1
+s = s.replace("List<BotOwner> botOwners = [];", "")
+p.write_text(s, encoding="utf-8")
