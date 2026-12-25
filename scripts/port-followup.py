@@ -1321,10 +1321,10 @@ cheater_source = cheater_roster.read_text(encoding="utf-8-sig")
 
 # Temporary CI diagnostic: expose the exact pointer conversion used by the
 # pinned PBT source before applying the SPT 5 runtime fix.
-debug_match = re.search(r"\\bIsTruced\\s*\\(", cheater_source)
-if debug_match:
-    debug_start = cheater_source.rfind("\\n", 0, debug_match.start()) + 1
-    debug_open = cheater_source.find("{", debug_match.end())
+debug_index = cheater_source.find("IsTruced")
+if debug_index >= 0:
+    debug_start = cheater_source.rfind("\n", 0, debug_index) + 1
+    debug_open = cheater_source.find("{", debug_index)
     debug_end = debug_open
     depth = 0
     if debug_open >= 0:
@@ -1336,7 +1336,7 @@ if debug_match:
                 if depth == 0:
                     debug_end = index + 1
                     break
-    print("PBT DEBUG IsTruced method:\\n" + cheater_source[debug_start:debug_end])
+    print("PBT DEBUG IsTruced method:\n" + cheater_source[debug_start:debug_end])
 else:
     print("PBT DEBUG IsTruced method not found")
 truce_pattern = (
