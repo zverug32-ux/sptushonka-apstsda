@@ -152,8 +152,13 @@ try
         throw new Exception("APBS QuestData parameter type changed");
     if (chancesType.GetProperty("Generation")?.PropertyType != generationType)
         throw new Exception("APBS ApbsChances.Generation type changed");
+    var contextType = typeof(PBT.Server.PopulationStore).Assembly.GetType("PBT.Server.ApbsGenerationContext")
+        ?? throw new Exception("PBT APBS generation context adapter missing");
+    var installContext = contextType.GetMethod("Install", BindingFlags.Static | BindingFlags.NonPublic)
+        ?? throw new Exception("PBT APBS generation context installer missing");
+    installContext.Invoke(null, [assembly, new Harmony("port.smoke.pbt.apbs.context")]);
 
-    Console.WriteLine("PASS PBT APBS gear bridge contract: inventory, weapons, loot, chances and tier services");
+    Console.WriteLine("PASS PBT APBS gear bridge contract: inventory, weapons, loot, chances, tier and raid-context services");
 }
 catch (Exception e)
 {
