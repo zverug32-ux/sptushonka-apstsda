@@ -1222,12 +1222,6 @@ internal static class BtrGuard
 # exposes the hideout button as a property. Keep the optional guard fail-soft.
 hideout_visit = root / "HarmonyProfiles/src/PBT.Client/UI/HideoutVisitGuard.cs"
 s = hideout_visit.read_text(encoding="utf-8-sig")
-print("### HideoutVisitGuard before SPT 5.0 patch")
-print("\\n".join(line for line in s.splitlines() if any(token in line for token in ("FieldInfo", "PropertyInfo", "MemberInfo", "GameMember", "AccessTools", "Show", "HideoutButton", "MenuScreen", "ProfileShown", "SetAvailability"))))
-s = s.replace(
-    'private static readonly FieldInfo HideoutButton = AccessTools.Field(typeof(OtherPlayerProfileScreen), "_hideoutButton");',
-    'private static readonly PropertyInfo HideoutButton = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_hideoutButton");',
-)
 s = s.replace(
     'm => m.Name == "Show" && m.GetParameters().Length == 4',
     'm => m.Name == "Show" && m.GetParameters().Length == 5 && m.GetParameters().Any(parameter => parameter.ParameterType == typeof(OtherPlayerProfile)) && m.GetParameters().Any(parameter => parameter.ParameterType == typeof(IEftSession))',
@@ -1238,8 +1232,8 @@ s = s.replace(
     "private static object? disabled;\n    private static bool disabledInteractive;\n    private static string disabledTooltip = string.Empty;"
 )
 s = s.replace(
-    "HideoutButton?.PropertyType != typeof(DefaultUIButton)",
-    "HideoutButton?.PropertyType != typeof(DefaultUiButtonNewStyle)"
+    "GameMember.MemberType(HideoutButton) != typeof(DefaultUIButton)",
+    "GameMember.MemberType(HideoutButton) != typeof(DefaultUiButtonNewStyle)"
 )
 s = s.replace(
     'var menu = AccessTools.FirstMethod(typeof(MenuScreen), m => m.Name == "Show" && m.GetParameters().Length == 3);',
@@ -1256,7 +1250,7 @@ new_profile = """    private static void ProfileShown(OtherPlayerProfileScreen _
     {
         try
         {
-            var button = HideoutButton.GetValue(__instance);
+            var button = GameMember.GetValue(HideoutButton, __instance);
             if (button == null)
                 return;
 
