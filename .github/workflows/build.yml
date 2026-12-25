@@ -110,7 +110,7 @@ jobs:
           dotnet restore upstream/ProgressiveBotSystem/acidphantasm-progressivebotsystem.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
           dotnet build upstream/ProgressiveBotSystem/acidphantasm-progressivebotsystem.csproj --configuration Release --no-restore
 
-      - name: Smoke test APBS server Harmony patches
+      - name: Smoke test server patches and ABPS hostility initialization
         run: |
           dotnet restore tools/ServerPatchSmoke/ServerPatchSmoke.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
           dotnet run --project tools/ServerPatchSmoke/ServerPatchSmoke.csproj --configuration Release --no-restore
@@ -160,6 +160,7 @@ jobs:
           cp UPSTREAMS.md "$dist/UPSTREAMS.txt"
           (cd "$dist" && zip -qr "$GITHUB_WORKSPACE/spt-5.0.0-mods.zip" .)
           unzip -tq "$GITHUB_WORKSPACE/spt-5.0.0-mods.zip"
+          python3 scripts/check-apbs-archive.py "$GITHUB_WORKSPACE/spt-5.0.0-mods.zip"
 
       - name: Upload compiled mods
         uses: actions/upload-artifact@v4

@@ -231,3 +231,42 @@ p.write_text(s, encoding="utf-8")
 # Ensure the existing game-version override really assigns the Harmony result.
 replace("ProgressiveBotSystem/Patches/SetRandomisedGameVersionAndCategory.cs",
         "Prefix(Info botInfo, string __result)", "Prefix(Info botInfo, ref string __result)")
+
+# SPT 5 maps may omit AdditionalHostilitySettings. Leave absent map-specific
+# overrides absent (the stock server uses global hostility settings), and still
+# apply the global ABPS adjustments. Write back the modified list when present.
+hostility_file = "BotPlacementSystem/Server/Controllers/VanillaAdjustments.cs"
+replace(hostility_file, "locationBase.BotLocationModifier?.AdditionalHostilitySettings.ToList()", "locationBase.BotLocationModifier?.AdditionalHostilitySettings?.ToList()")
+replace(hostility_file, "if (hostility is not null || hostility.Any())", "if (hostility is not null && hostility.Count > 0)")
+replace(hostility_file, "foreach (var botType in newHostilitySettings.AlwaysEnemies)", "foreach (var botType in (newHostilitySettings.AlwaysEnemies ?? []).ToArray())")
+replace(hostility_file, "newHostilitySettings.AlwaysFriends.Add(botType);", "(newHostilitySettings.AlwaysFriends ??= []).Add(botType);")
+replace(hostility_file, "var databaseBots = botTable.Types;", "if (hostility is not null && locationBase.BotLocationModifier is not null)\n            locationBase.BotLocationModifier.AdditionalHostilitySettings = hostility;\n\n        var databaseBots = botTable.Types;")
+p = root / hostility_file
+s = p.read_text(encoding="utf-8-sig")
+s = s.replace('if (bot.Contains("assault") || bot.Contains("marksman"))', 'if (data?.BotDifficulty is not null && (bot.Contains("assault") || bot.Contains("marksman")))')
+s = s.replace("foreach (var (difficulty, dataSet) in databaseBots[bot].BotDifficulty)", "foreach (var (difficulty, dataSet) in data.BotDifficulty)")
+start = s.index("                    if (databaseBots[bot].BotDifficulty[difficulty].Mind.EnemyBotTypes is null)")
+end = s.index("\n                }", start)
+s = s[:start] + """                    if (dataSet?.Mind is not { } mind) continue;
+                    mind.EnemyBotTypes ??= [];
+                    if (!mind.EnemyBotTypes.Contains(WildSpawnType.pmcUSEC))
+                        mind.EnemyBotTypes.Add(WildSpawnType.pmcUSEC);
+                    if (!mind.EnemyBotTypes.Contains(WildSpawnType.pmcBEAR))
+                        mind.EnemyBotTypes.Add(WildSpawnType.pmcBEAR);""" + s[end:]
+s = s.replace("foreach (var chancedEnemy in pmcConfig.HostilitySettings[bot].ChancedEnemies)", "foreach (var chancedEnemy in pmcConfig.HostilitySettings[bot].ChancedEnemies ?? [])")
+p.write_text(s, encoding="utf-8")
+
+# Rebuild the upstream APBS integrity manifest from the exact patched data bytes,
+# preserving its list of required files and keeping runtime validation enabled.
+import hashlib
+manifest = root / "ProgressiveBotSystem/Constants/JsonFileHashes.cs"
+data = root / "ProgressiveBotSystem/Data"
+source = manifest.read_text(encoding="utf-8-sig")
+def regenerate_hash(match):
+    relative = match.group(1)
+    digest = hashlib.sha256((data / relative).read_bytes()).hexdigest().upper()
+    return '{ "' + relative + '", "' + digest + '" }'
+source, n = re.subn(r'\{\s*"([^"]+\.json)",\s*"[A-Fa-f0-9]{64}"\s*\}', regenerate_hash, source)
+assert n == 44, f"Unexpected APBS manifest count: {n}"
+manifest.write_text(source, encoding="utf-8")
+print(f"Recomputed {n} APBS data integrity hashes")

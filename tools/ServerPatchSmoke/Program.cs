@@ -45,4 +45,26 @@ foreach (var type in assembly.GetTypes().Where(t => !t.IsAbstract && typeof(Abst
     }
 }
 Console.WriteLine($"APBS Harmony smoke: {count} passed, {failures.Count} failed.");
+try
+{
+    var pmc = (SPTarkov.Server.Core.Models.Spt.Config.PmcConfig)RuntimeHelpers.GetUninitializedObject(typeof(SPTarkov.Server.Core.Models.Spt.Config.PmcConfig));
+    pmc.HostilitySettings = new() { ["pmcUSEC"] = new() };
+    var bots = (SPTarkov.Server.Core.Models.Spt.Tables.BotTable)RuntimeHelpers.GetUninitializedObject(typeof(SPTarkov.Server.Core.Models.Spt.Tables.BotTable));
+    typeof(SPTarkov.Server.Core.Models.Spt.Tables.BotTable).GetProperty("Types")!.SetValue(bots, new Dictionary<string, SPTarkov.Server.Core.Models.Spt.Bots.BotType?>());
+    var adjust = new BotPlacementSystemServer.Controllers.VanillaAdjustments(null!, null!, pmc, null!, bots);
+    var map = (SPTarkov.Server.Core.Models.Eft.Common.LocationBase)RuntimeHelpers.GetUninitializedObject(typeof(SPTarkov.Server.Core.Models.Eft.Common.LocationBase));
+    adjust.FixPmcHostility(map);
+    var modifier = (SPTarkov.Server.Core.Models.Eft.Common.BotLocationModifier)RuntimeHelpers.GetUninitializedObject(typeof(SPTarkov.Server.Core.Models.Eft.Common.BotLocationModifier));
+    map.BotLocationModifier = modifier;
+    adjust.FixPmcHostility(map);
+    if (modifier.AdditionalHostilitySettings is not null || pmc.HostilitySettings["pmcUSEC"].SavageEnemyChance != 100) throw new Exception("Unexpected null-hostility behavior");
+    modifier.AdditionalHostilitySettings = [];
+    adjust.FixPmcHostility(map);
+    Console.WriteLine("PASS ABPS hostility initialization: absent modifier, null and empty map hostility, null global chanced enemies");
+}
+catch (Exception e)
+{
+    failures.Add("ABPS hostility initialization");
+    Console.Error.WriteLine(e);
+}
 return failures.Count == 0 && count > 0 ? 0 : 1;
