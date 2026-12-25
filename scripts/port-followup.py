@@ -1068,7 +1068,7 @@ for name, member in (
     ("Canvas", "_canvasGroup"),
     ("Open", "_isOpen"),
 ):
-    pattern = rf'private static readonly (?:FieldInfo\\??|PropertyInfo\\??) {name} = AccessTools\\.(?:Field|Property)\\(typeof\\(ReportPanel\\), "{re.escape(member)}"\\);'
+    pattern = rf'private static readonly (?:FieldInfo\??|PropertyInfo\??) {name} = AccessTools\.(?:Field|Property)\(typeof\(ReportPanel\), "{re.escape(member)}"\);'
     new = f'private static readonly PropertyInfo {name} = AccessTools.Property(typeof(ReportPanel), "{member}");'
     s, count = re.subn(pattern, new, s, count=1)
     if count == 0:
