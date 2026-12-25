@@ -77,6 +77,7 @@ foreach (var file in files)
             "ExitStatusScreenController",
             "CheckDeadTargetHostilityRule",
             "MatchmakerPlayersController",
+            "EMatchingStage",
             "TarkovApplication",
             "TaskCompletionSource`1",
             "LocalGame",
