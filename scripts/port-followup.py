@@ -1043,17 +1043,17 @@ for path, old, new in jtoken_migrations:
 pbt_client_root = root / "HarmonyProfiles/src/PBT.Client"
 for source_file in pbt_client_root.rglob("*.cs"):
     source_text = source_file.read_text(encoding="utf-8-sig")
-    match = re.search(r"\\bTruceHostility\\s*\\(([^)]*)\\)", source_text)
+    match = re.search(r"\bTruceHostility\s*\(([^)]*)\)", source_text)
     if not match:
         continue
     parameters = match.group(1)
     aliases = []
     renamed = parameters
-    if re.search(r"\\bsource\\b", parameters):
-        renamed = re.sub(r"\\bsource\\b", "__0", renamed)
+    if re.search(r"\bsource\b", parameters):
+        renamed = re.sub(r"\bsource\b", "__0", renamed)
         aliases.append("        var source = __0;")
-    if re.search(r"\\btarget\\b", parameters):
-        renamed = re.sub(r"\\btarget\\b", "__1", renamed)
+    if re.search(r"\btarget\b", parameters):
+        renamed = re.sub(r"\btarget\b", "__1", renamed)
         aliases.append("        var target = __1;")
     if not aliases:
         continue
@@ -1061,7 +1061,7 @@ for source_file in pbt_client_root.rglob("*.cs"):
     open_brace = source_text.find("{", match.end())
     if open_brace < 0:
         raise RuntimeError(f"TruceHostility body not found in {source_file}")
-    source_text = source_text[:open_brace + 1] + "\\n" + "\\n".join(aliases) + source_text[open_brace + 1:]
+    source_text = source_text[:open_brace + 1] + "\n" + "\n".join(aliases) + source_text[open_brace + 1:]
     source_file.write_text(source_text, encoding="utf-8")
     print(f"Migrated SPT 5 TruceHostility argument binding in {source_file}")
 
