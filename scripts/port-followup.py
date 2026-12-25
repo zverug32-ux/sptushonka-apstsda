@@ -998,20 +998,12 @@ before_profile = before_profile.replace(
     "private static void BeforeProfileShown(OtherPlayerProfile __0, IEftSession __3, OtherPlayerProfileScreen __instance)",
     1,
 )
-before_profile = before_profile.replace(
-    "        try\n        {\n",
-    """        try
-        {
-            var reportPanel = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_reportPanel")?.GetValue(__instance) as ReportPanel;
-""",
-    1,
-)
 before_profile = before_profile.replace("____reportPanel", "reportPanel")
 before_profile = before_profile.replace(
-    "    {\n        if (reportPanel != null",
+    "    {\n",
     """    {
         var reportPanel = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_reportPanel")?.GetValue(__instance) as ReportPanel;
-        if (reportPanel != null""",
+""",
     1,
 )
 s = s[:before_profile_start] + before_profile + s[before_profile_end:]
@@ -1024,14 +1016,14 @@ profile = profile.replace(
     "private static void ProfileShown(IEftSession __3, OtherPlayerProfileScreen __instance)",
     1,
 )
+profile = profile.replace("____reportPanel", "reportPanel")
 profile = profile.replace(
-    "    {\n        if (____reportPanel != null",
+    "    {\n",
     """    {
         var reportPanel = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_reportPanel")?.GetValue(__instance) as ReportPanel;
-        if (reportPanel != null""",
+""",
     1,
 )
-profile = profile.replace("____reportPanel", "reportPanel")
 s = s[:profile_start] + profile + s[profile_end:]
 
 lifetime_start = s.index("    private static void LifetimeShown(")
