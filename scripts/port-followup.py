@@ -512,11 +512,14 @@ s, n = re.subn(killed_regex, killed_method, s, count=1, flags=re.S)
 assert n == 1, "Could not update PBT killer capture prefix"
 pbt_client.write_text(s, encoding="utf-8")
 
-replace(
-    "HarmonyProfiles/src/PBT.Client/PBT.Client.csproj",
-    """    <Reference Include="Newtonsoft.Json">
-      <HintPath>$(GameRoot)/EscapeFromTarkov_Data/Managed/Newtonsoft.Json.dll</HintPath>
-      <Private>false</Private>
-    </Reference>""",
-    """    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />"""
-)
+pbt_project = root / "HarmonyProfiles/src/PBT.Client/PBT.Client.csproj"
+project_text = pbt_project.read_text(encoding="utf-8-sig")
+if not re.search(r'<PackageReference Include="Newtonsoft\\.Json"', project_text):
+    project_text, n = re.subn(
+        r"</Project>",
+        '  <ItemGroup>\\n    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />\\n  </ItemGroup>\\n</Project>',
+        project_text,
+        count=1
+    )
+    assert n == 1, "Could not add PBT client Newtonsoft.Json compile reference"
+pbt_project.write_text(project_text, encoding="utf-8")
