@@ -110,6 +110,11 @@ jobs:
           dotnet restore upstream/ProgressiveBotSystem/acidphantasm-progressivebotsystem.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
           dotnet build upstream/ProgressiveBotSystem/acidphantasm-progressivebotsystem.csproj --configuration Release --no-restore
 
+      - name: Smoke test APBS server Harmony patches
+        run: |
+          dotnet restore tools/ServerPatchSmoke/ServerPatchSmoke.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
+          dotnet run --project tools/ServerPatchSmoke/ServerPatchSmoke.csproj --configuration Release --no-restore
+
       - name: Assemble combined SPT mod package
         shell: bash
         run: |

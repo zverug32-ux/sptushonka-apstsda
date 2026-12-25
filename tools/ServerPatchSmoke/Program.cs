@@ -1,0 +1,48 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using HarmonyLib;
+using SPTarkov.Reflection.Patching;
+
+// Register actual APBS patches against the restored SPT server assemblies.
+// Do not invoke gameplay methods: these need an initialized server and database.
+// Optional CommonLib integration cannot be tested without CommonLib installed.
+var assembly = typeof(ProgressiveBotSystem.Patches.GenerateBotLevel).Assembly;
+var failures = new List<string>();
+var count = 0;
+foreach (var type in assembly.GetTypes().Where(t => !t.IsAbstract && typeof(AbstractPatch).IsAssignableFrom(t)).OrderBy(t => t.FullName))
+{
+    if (type.Name == "CommonLibItemRegistrationPatch")
+    {
+        Console.WriteLine("SKIP optional CommonLib integration");
+        continue;
+    }
+    try
+    {
+        // Target resolution for these patches uses static AccessTools lookups.
+        var instance = RuntimeHelpers.GetUninitializedObject(type);
+        var resolver = type.GetMethod("GetTargetMethod", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("No target resolver");
+        var target = (MethodBase?)resolver.Invoke(instance, null) ?? throw new InvalidOperationException("Target method missing");
+        var harmony = new Harmony("port.smoke." + type.Name);
+        var methods = type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+        foreach (var method in methods)
+        {
+            var attrs = method.GetCustomAttributesData().Select(a => a.AttributeType.Name).ToHashSet();
+            var patch = new HarmonyMethod(method);
+            if (attrs.Contains("PatchPrefixAttribute")) harmony.Patch(target, prefix: patch);
+            if (attrs.Contains("PatchPostfixAttribute")) harmony.Patch(target, postfix: patch);
+            if (attrs.Contains("PatchFinalizerAttribute")) harmony.Patch(target, finalizer: patch);
+            if (attrs.Contains("PatchTranspilerAttribute")) harmony.Patch(target, transpiler: patch);
+            if (attrs.Contains("PatchIlManipulatorAttribute")) harmony.Patch(target, ilmanipulator: patch);
+        }
+        count++;
+        Console.WriteLine($"PASS {type.Name} -> {target.DeclaringType?.FullName}.{target.Name}");
+    }
+    catch (Exception e)
+    {
+        failures.Add(type.Name);
+        Console.Error.WriteLine($"FAIL {type.Name}: {e}");
+    }
+}
+Console.WriteLine($"APBS Harmony smoke: {count} passed, {failures.Count} failed.");
+return failures.Count == 0 && count > 0 ? 0 : 1;

@@ -215,3 +215,19 @@ s, n = re.subn(r"__instance\._botSpawnTime\s*=\s*(__instance\._game\.PastTime\s*
 assert n == 1
 assert "____" not in s
 p.write_text(s, encoding="utf-8")
+
+# SPT 5.0 BotLevelGenerator.GenerateBotLevel takes only (details, bot).
+# Stock SPT uses the full supported level range, not the old bot template range.
+# APBS continues applying its own tier/delta settings and map overrides.
+level_patch = "ProgressiveBotSystem/Patches/GenerateBotLevel.cs"
+p = root / level_patch
+s = p.read_text(encoding="utf-8-sig")
+s, n = re.subn(r"\s*MinMax<int> levelDetails,", "", s, count=1)
+assert n == 1, "Expected legacy levelDetails patch parameter"
+s = s.replace("_populationHelper.GenerateLevel(botGenerationDetails, levelDetails, expTable.Length)", "_populationHelper.GenerateLevel(botGenerationDetails, new MinMax<int>(1, expTable.Length), expTable.Length)")
+assert "levelDetails" not in s
+p.write_text(s, encoding="utf-8")
+
+# Ensure the existing game-version override really assigns the Harmony result.
+replace("ProgressiveBotSystem/Patches/SetRandomisedGameVersionAndCategory.cs",
+        "Prefix(Info botInfo, string __result)", "Prefix(Info botInfo, ref string __result)")
