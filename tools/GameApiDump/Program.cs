@@ -3,6 +3,26 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Text.Json;
 
+if (args.Length == 4 && args[0] == "--check-reference")
+{
+    var assemblyPath = args[1];
+    var referenceName = args[2];
+    var expectedVersion = Version.Parse(args[3]);
+    using var assemblyPe = new PEReader(File.OpenRead(assemblyPath));
+    if (!assemblyPe.HasMetadata)
+        throw new InvalidOperationException($"No managed metadata in {assemblyPath}.");
+    var assemblyMetadata = assemblyPe.GetMetadataReader();
+    var referenceHandle = assemblyMetadata.AssemblyReferences.FirstOrDefault(handle =>
+        assemblyMetadata.GetString(assemblyMetadata.GetAssemblyReference(handle).Name) == referenceName);
+    if (referenceHandle.IsNil)
+        throw new InvalidOperationException($"{Path.GetFileName(assemblyPath)} does not reference {referenceName}.");
+    var actualVersion = assemblyMetadata.GetAssemblyReference(referenceHandle).Version;
+    Console.WriteLine($"REF {Path.GetFileName(assemblyPath)} -> {referenceName} {actualVersion}");
+    if (actualVersion != expectedVersion)
+        throw new InvalidOperationException($"Expected {referenceName} {expectedVersion}, found {actualVersion}.");
+    return;
+}
+
 using var assets = JsonDocument.Parse(File.ReadAllText(args[0]));
 var root = assets.RootElement;
 var folders = root.GetProperty("packageFolders").EnumerateObject().Select(x => x.Name).ToArray();
