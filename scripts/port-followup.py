@@ -1068,10 +1068,12 @@ for name, member in (
     ("Canvas", "_canvasGroup"),
     ("Open", "_isOpen"),
 ):
-    old = f'private static readonly FieldInfo {name} = AccessTools.Field(typeof(ReportPanel), "{member}");'
+    pattern = rf'private static readonly (?:FieldInfo\\??|PropertyInfo\\??) {name} = AccessTools\\.(?:Field|Property)\\(typeof\\(ReportPanel\\), "{re.escape(member)}"\\);'
     new = f'private static readonly PropertyInfo {name} = AccessTools.Property(typeof(ReportPanel), "{member}");'
-    assert s.count(old) == 1, f"KillerProfileMenu {name} member declaration changed"
-    s = s.replace(old, new, 1)
+    s, count = re.subn(pattern, new, s, count=1)
+    if count == 0:
+        matching = [line for line in s.splitlines() if name in line]
+        assert any(f'PropertyInfo {name} = AccessTools.Property' in line for line in matching), f"KillerProfileMenu {name} member declaration changed: {matching}"
 s = s.replace("Dropdown?.FieldType", "Dropdown?.PropertyType")
 s = s.replace("Trigger?.FieldType", "Trigger?.PropertyType")
 s = s.replace("Canvas?.FieldType", "Canvas?.PropertyType")
