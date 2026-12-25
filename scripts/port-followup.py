@@ -1357,6 +1357,22 @@ matching_replacements = [
         "method?.ReturnType != typeof(Il2CppSystem.Threading.Tasks.Task)",
     ),
     (
+        "var bots = AccessTools.Method(typeof(LocalGame), nameof(LocalGame.vmethod_1));",
+        'var bots = AccessTools.Method(typeof(LocalGame), "LocalBotsSpawnInitialization");',
+    ),
+    (
+        "private static void AwaitingPlayers(LocalGame __instance, ref Task __result)",
+        "private static void AwaitingPlayers(LocalGame __instance, ref Il2CppSystem.Threading.Tasks.Task __result)",
+    ),
+    (
+        "__result = TrackPlayers(__instance, __result);",
+        "__result = BridgeTask(TrackPlayers(__instance, AwaitTask(__result)));",
+    ),
+    (
+        'Plugin.Report("Awaiting players status unavailable.");',
+        'Plugin.Report("Local bot spawn progress hook unavailable.");',
+    ),
+    (
         "private static bool Create(TarkovApplication __instance, object[] __args, ref Task __result)",
         "private static bool Create(TarkovApplication __instance, object[] __args, ref Il2CppSystem.Threading.Tasks.Task __result)",
     ),
