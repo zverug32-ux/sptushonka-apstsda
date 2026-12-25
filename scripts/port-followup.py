@@ -1056,84 +1056,11 @@ s = s[:lifetime_start] + lifetime + s[lifetime_end:]
 death_ui.write_text(s, encoding="utf-8")
 
 
-# ReportPanel's SPT 5 members are properties; the ReportButton entries may expose
-# Button/CanvasGroup as either properties or fields depending on the IL2CPP wrapper.
-killer_menu = root / "HarmonyProfiles/src/PBT.Client/UI/KillerProfileMenu.cs"
-s = killer_menu.read_text(encoding="utf-8-sig")
-for name, member in (
-    ("Reports", "_availableReports"),
-    ("Buttons", "_reportButtons"),
-    ("Dropdown", "_reportDropdownPanel"),
-    ("Trigger", "_reportDropdownButton"),
-    ("Canvas", "_canvasGroup"),
-    ("Open", "_isOpen"),
-):
-    pattern = rf'private static readonly (?:FieldInfo\??|PropertyInfo\??) {name} = AccessTools\.(?:Field|Property)\(typeof\(ReportPanel\), "{re.escape(member)}"\);'
-    new = f'private static readonly PropertyInfo {name} = AccessTools.Property(typeof(ReportPanel), "{member}");'
-    s, count = re.subn(pattern, new, s, count=1)
-    if count == 0:
-        matching = [line for line in s.splitlines() if name in line]
-        assert any(f'PropertyInfo {name} = AccessTools.Property' in line for line in matching), f"KillerProfileMenu {name} member declaration changed: {matching}"
-s = s.replace("Dropdown?.FieldType", "Dropdown?.PropertyType")
-s = s.replace("Trigger?.FieldType", "Trigger?.PropertyType")
-s = s.replace("Canvas?.FieldType", "Canvas?.PropertyType")
-s = s.replace("Open?.FieldType", "Open?.PropertyType")
-s = s.replace("Reports.FieldType", "Reports.PropertyType")
-read_helpers = """    private static object? ReadMember(object instance, string name)
-    {
-        var type = instance.GetType();
-        return AccessTools.Field(type, name)?.GetValue(instance)
-            ?? AccessTools.Property(type, name)?.GetValue(instance);
-    }
-
-    private static IEnumerable<object> Values(object source)
-    {
-        if (source is IDictionary dictionary)
-        {
-            foreach (DictionaryEntry item in dictionary)
-                if (item.Value != null)
-                    yield return item.Value;
-            yield break;
-        }
-
-        if (source is IEnumerable enumerable)
-        {
-            foreach (var item in enumerable)
-            {
-                if (item == null)
-                    continue;
-                yield return ReadMember(item, "Value") ?? item;
-            }
-            yield break;
-        }
-
-        throw new InvalidCastException("Native report button collection is not enumerable.");
-    }
-
-"""
-check_contract = "    internal static void CheckContract()\n"
-assert s.count(check_contract) == 1, "KillerProfileMenu CheckContract insertion point missing"
-s = s.replace(check_contract, read_helpers + check_contract, 1)
-old_buttons = """        var buttons = (IDictionary)Buttons.GetValue(owner);
-        GameObject? prototype = null;
-        foreach (DictionaryEntry item in buttons)
-        {
-            var type = item.Value.GetType();
-            var button = AccessTools.Field(type, "Button").GetValue(item.Value) as Button;
-            var group = AccessTools.Field(type, "CanvasGroup").GetValue(item.Value) as CanvasGroup;"""
-new_buttons = """        GameObject? prototype = null;
-        foreach (var value in Values(Buttons.GetValue(owner) ?? throw new InvalidOperationException("Native report button collection is null.")))
-        {
-            var button = ReadMember(value, "Button") as Button;
-            var group = ReadMember(value, "CanvasGroup") as CanvasGroup;"""
-assert s.count(old_buttons) == 1, "KillerProfileMenu report button iteration changed"
-s = s.replace(old_buttons, new_buttons, 1)
-killer_menu.write_text(s, encoding="utf-8")
-
-
 # HideoutScreenOverlay and HideoutScreenRear expose these members as properties.
 hideout_gate = root / "HarmonyProfiles/src/PBT.Client/UI/HideoutAccessGate.cs"
 s = hideout_gate.read_text(encoding="utf-8-sig")
+print("### HideoutAccessGate before SPT 5.0 patch")
+print("\\n".join(line for line in s.splitlines() if any(token in line for token in ("FieldInfo", "PropertyInfo", "MemberInfo", "GameMember", "AccessTools", "Show", "Rear", "Owner", "EnterButton", "EnabledTip", "DisabledTip"))))
 for name, typ, member in (
     ("Rear", "HideoutScreenOverlay", "_hideoutRear"),
     ("Owner", "HideoutScreenRear", "_playerOwner"),
