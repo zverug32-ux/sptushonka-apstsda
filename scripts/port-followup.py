@@ -1060,8 +1060,6 @@ death_ui.write_text(s, encoding="utf-8")
 # HideoutScreenOverlay and HideoutScreenRear expose these members as properties.
 hideout_gate = root / "HarmonyProfiles/src/PBT.Client/UI/HideoutAccessGate.cs"
 s = hideout_gate.read_text(encoding="utf-8-sig")
-print("### HideoutAccessGate before SPT 5.0 patch")
-print("\\n".join(line for line in s.splitlines() if any(token in line for token in ("FieldInfo", "PropertyInfo", "MemberInfo", "GameMember", "AccessTools", "Show", "Rear", "Owner", "EnterButton", "EnabledTip", "DisabledTip"))))
 old_show = """        var show = AccessTools.Method(
             typeof(HideoutScreenOverlay),
             "Show",
