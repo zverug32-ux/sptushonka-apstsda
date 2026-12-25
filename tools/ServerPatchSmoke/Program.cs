@@ -67,4 +67,46 @@ catch (Exception e)
     failures.Add("ABPS hostility initialization");
     Console.Error.WriteLine(e);
 }
+
+try
+{
+    var resolver = typeof(PBT.Server.PopulationStore).GetMethod("ResolveNamePool", BindingFlags.Static | BindingFlags.NonPublic)
+        ?? throw new Exception("PBT name pool resolver missing");
+    var pbtBotTable = new SPTarkov.Server.Core.Models.Spt.Tables.BotTable
+    {
+        Types = new Dictionary<string, SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?>
+        {
+            ["pmcusec"] = new() { FirstNames = ["USEC_TEST_NAME"] },
+            ["pmcbear"] = new() { FirstNames = ["BEAR_TEST_NAME"] }
+        },
+        Base = null!,
+        Core = null!
+    };
+    var usec = (SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?)resolver.Invoke(null, [pbtBotTable, "Usec"]);
+    var bear = (SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?)resolver.Invoke(null, [pbtBotTable, "Bear"]);
+    if (usec?.FirstNames.Single() != "USEC_TEST_NAME" || bear?.FirstNames.Single() != "BEAR_TEST_NAME")
+        throw new Exception("PBT resolved the wrong SPT 5 PMC name pools.");
+
+    var legacyTable = new SPTarkov.Server.Core.Models.Spt.Tables.BotTable
+    {
+        Types = new Dictionary<string, SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?>
+        {
+            ["usec"] = new() { FirstNames = ["LEGACY_USEC"] },
+            ["bear"] = new() { FirstNames = ["LEGACY_BEAR"] }
+        },
+        Base = null!,
+        Core = null!
+    };
+    var legacyUsec = (SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?)resolver.Invoke(null, [legacyTable, "Usec"]);
+    var legacyBear = (SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?)resolver.Invoke(null, [legacyTable, "Bear"]);
+    if (legacyUsec?.FirstNames.Single() != "LEGACY_USEC" || legacyBear?.FirstNames.Single() != "LEGACY_BEAR")
+        throw new Exception("PBT legacy name pool fallback failed.");
+    Console.WriteLine("PASS PBT name pool resolution: SPT 5.0 pmcusec/pmcbear and legacy usec/bear");
+}
+catch (Exception e)
+{
+    failures.Add("PBT name pool resolution");
+    Console.Error.WriteLine(e);
+}
+
 return failures.Count == 0 && count > 0 ? 0 : 1;

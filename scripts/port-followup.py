@@ -271,3 +271,45 @@ source, n = re.subn(r'\{\s*"([^"]+\.json)",\s*"[A-Fa-f0-9]{64}"\s*\}', regenerat
 assert n == 44, f"Unexpected APBS manifest count: {n}"
 manifest.write_text(source, encoding="utf-8")
 print(f"Recomputed {n} APBS data integrity hashes")
+
+
+# SPT 5.0 stores PMC templates under pmcusec/pmcbear, not the legacy
+# usec/bear keys. Resolve the real PMC role first, retain legacy fallbacks,
+# and fail with the available keys if a pool is actually absent or empty.
+pbt_store = root / "HarmonyProfiles/src/PBT.Server/Store/PopulationStore.cs"
+s = pbt_store.read_text(encoding="utf-8-sig")
+needle = "    private void ImportNames()\\n    {"
+helper = """    internal static BotType ResolveNamePool(BotTable botTable, string side)
+    {
+        string[] keys = side switch
+        {
+            "Usec" => ["pmcusec", "usec"],
+            "Bear" => ["pmcbear", "bear"],
+            _ => throw new ArgumentOutOfRangeException(nameof(side), side, "Expected Usec or Bear.")
+        };
+
+        foreach (var key in keys)
+        {
+            var match = botTable.Types.FirstOrDefault(pair =>
+                string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase));
+            if (match.Value is null)
+                continue;
+            if (match.Value.FirstNames is { Count: > 0 })
+                return match.Value;
+            throw new InvalidDataException($"Empty {side} name pool in bot type '{match.Key}'.");
+        }
+
+        throw new InvalidDataException(
+            $"Missing {side} name pool. Expected '{keys[0]}' (legacy fallback '{keys[1]}'). " +
+            $"Available bot types: {string.Join(", ", botTable.Types.Keys.OrderBy(x => x))}");
+    }
+
+"""
+assert s.count(needle) == 1, "Could not locate PBT ImportNames method"
+s = s.replace(needle, helper + needle, 1)
+old = """                if (!bots.Types.TryGetValue(side.ToLowerInvariant(), out var type) || type is null)
+                    throw new InvalidDataException($"Missing {side} name pool");"""
+assert s.count(old) == 1, "Unexpected PBT name pool lookup"
+s = s.replace(old, "                var type = ResolveNamePool(bots, side);", 1)
+pbt_store.write_text(s, encoding="utf-8")
+

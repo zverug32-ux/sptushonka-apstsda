@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../upstream/ProgressiveBotSystem/acidphantasm-progressivebotsystem.csproj" />
+    <ProjectReference Include="../../upstream/HarmonyProfiles/src/PBT.Server/PBT.Server.csproj" />
     <ProjectReference Include="../../upstream/BotPlacementSystem/Server/acidphantasm-botplacementsystem.csproj" />
   </ItemGroup>
 </Project>
