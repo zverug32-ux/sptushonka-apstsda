@@ -1260,16 +1260,58 @@ for source_file in pbt_client_root.rglob("*.cs"):
     source_text = source_text[:body_start] + body + source_text[body_end:]
     source_file.write_text(source_text, encoding="utf-8")
     print(f"Migrated SPT 5 TruceHostility positional arguments in {source_file}")
-    if source_file.name == "CheaterRoster.cs":
-        print("=== PBT TRUCEHOSTILITY SOURCE (diagnostic) ===")
-        print(source_text[match.start():body_end])
-        print("=== PBT HOSTILITY PATCH REGISTRATION (diagnostic) ===")
-        source_lines = source_text.splitlines()
-        for index, line in enumerate(source_lines):
-            if "BotHostilityService" in line:
-                print("\\n".join(source_lines[max(0, index - 4):min(len(source_lines), index + 5)]))
-        print("=== END PBT HOSTILITY PATCH REGISTRATION ===")
-        print("=== END PBT TRUCEHOSTILITY SOURCE ===")
+# BotHostilityService.EvaluateHostility returns a 16-byte struct. Harmony's
+# IL2CPP trampoline overflows while marshaling it. Hook the first rule instead:
+# CheckDeadTargetHostilityRule returns the 4-byte BotHostilityStatus enum.
+cheater_roster = pbt_client_root / "Cheaters/CheaterRoster.cs"
+cheater_source = cheater_roster.read_text(encoding="utf-8-sig")
+truce_pattern = (
+    r"private static void TruceHostility\(\s*"
+    r"BotGroupInnerHostilityData __0,\s*"
+    r"PlayerHostilityData __1,\s*"
+    r"ref HostilityEvaluationResult __result\s*\)\s*\{.*?\n    \}"
+)
+truce_replacement = """private static bool TruceHostility(
+        BotGroupInnerHostilityData __0,
+        PlayerHostilityData __1,
+        ref BotHostilityStatus __result
+    )
+    {
+        var group = __0?.OwnedGroup?.TryCast<BotsGroup>();
+        var mainPlayer = Singleton<GameWorld>.Instance?.MainPlayer;
+        if (group is not null && IsTruced(group) && mainPlayer is not null && __1?.Player == mainPlayer)
+        {
+            __result = BotHostilityStatus.Neutral;
+            return false;
+        }
+        return true;
+    }"""
+cheater_source, truce_count = re.subn(truce_pattern, truce_replacement, cheater_source, count=1, flags=re.S)
+if truce_count != 1:
+    raise RuntimeError(f"Expected one PBT TruceHostility method, migrated {truce_count}")
+cheater_source, target_count = re.subn(
+    r"typeof\(BotHostilityService\)", "typeof(CheckDeadTargetHostilityRule)", cheater_source, count=1
+)
+if target_count != 1:
+    raise RuntimeError(f"Expected one unsafe BotHostilityService target, migrated {target_count}")
+cheater_source, name_count = re.subn(
+    r"nameof\(BotHostilityService\.EvaluateHostility\)",
+    "nameof(CheckDeadTargetHostilityRule.EvaluateHostility)",
+    cheater_source,
+    count=1,
+)
+if name_count != 1:
+    raise RuntimeError(f"Expected one BotHostilityService method name, migrated {name_count}")
+cheater_source, patch_count = re.subn(
+    r"(harmony\.Patch\(hostility,\s*)postfix:",
+    r"\1prefix:",
+    cheater_source,
+    count=1,
+)
+if patch_count != 1:
+    raise RuntimeError(f"Expected one PBT truce postfix registration, migrated {patch_count}")
+cheater_roster.write_text(cheater_source, encoding="utf-8")
+print("Migrated PBT truce hostility from the unsafe 16-byte service result to the first enum rule.")
 
 # Every keyed Newtonsoft lookup must use the indexer in the IL2CPP client.
 # JToken.Value<T>() is an extension over IEnumerable<JToken>; the IL2CPP bridge
