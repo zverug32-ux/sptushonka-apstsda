@@ -1,5 +1,6 @@
 """SPT 5.0 follow-up migrations after the pinned overlay."""
 from pathlib import Path
+import os
 import re
 
 root = Path("upstream")
@@ -21,33 +22,38 @@ p.write_text(s, encoding="utf-8")
 replace("BotPlacementSystem/Server/Controllers/MapSpawns.cs",
         "vanillaAdjustments.RemoveCustomPmcWaves();", "")
 
-# Identical game template IDs in the official 4.1 and 5.0 ItemTpl definitions.
-mapping = {
-    "MACHINEGUN_KALASHNIKOV_PKTM_762X54R_MODERNIZED_TANK_MACHINE_GUN": "STATIONARYWEAPON_KALASHNIKOV_PKTM_762X54R_MODERNIZED_TANK_MACHINE_GUN",
-    "REVOLVER_MTS25512_12GA_SHOTGUN": "REVOLVERSHOTGUN_MTS25512_12GA_SHOTGUN",
-    "REVOLVER_MILKOR_M32A1_MSGL_40MM_GRENADE_LAUNCHER": "REVOLVERLAUNCHER_MILKOR_M32A1_MSGL_40MM_GRENADE_LAUNCHER",
-    "KNIFE_SUPERFORS_DB_2020_DEAD_BLOW_HAMMER": "TWOHANDEDMELEE_SUPERFORS_DB_2020_DEAD_BLOW_HAMMER",
-    "KNIFE_INFECTIOUS_STRIKE": "ONEHANDEDSHORTMELEE_INFECTIOUS_STRIKE",
-    "KNIFE_CHAINED_LABRYS": "TWOHANDEDMELEE_CHAINED_LABRYS",
-    "MACHINEGUN_NSV_UTYOS_127X108_HEAVY_MACHINE_GUN": "STATIONARYWEAPON_NSV_UTYOS_127X108_HEAVY_MACHINE_GUN",
-    "MACHINEGUN_AGS30_30X29MM_AUTOMATIC_GRENADE_LAUNCHER": "STATIONARYWEAPON_AGS30_30X29MM_AUTOMATIC_GRENADE_LAUNCHER",
-    "ASSAULTCARBINE_AS_VAL_9X39_SPECIAL_ASSAULT_RIFLE": "ASSAULTRIFLE_AS_VAL_9X39_SPECIAL_ASSAULT_RIFLE",
-    "HEADWEAR_JACKOLANTERN_TACTICAL_PUMPKIN_HELMET": "HELMET_JACKOLANTERN_TACTICAL_PUMPKIN",
-    "HEADWEAR_MASKA1SCH_BULLETPROOF_HELMET_CHRISTMAS_EDITION": "HELMET_MASKA1SCH_BULLETPROOF_HELMET_CHRISTMAS_EDITION",
-    "ARMOREDEQUIPMENT_MASKA1SCH_FACE_SHIELD_KILLA_EDITION": "FACESHIELDS_MASKA1SCH_FACE_SHIELD_KILLA_EDITION",
-    "SMG_SOYUZTM_STM9_GEN2_9X19_CARBINE": "ASSAULTCARBINE_SOYUZTM_STM9_GEN2_9X19_CARBINE",
-}
-counts = {key: 0 for key in mapping}
-for p in (root / "ProgressiveBotSystem").rglob("*.cs"):
-    s = p.read_text(encoding="utf-8-sig")
-    original = s
-    for old, new in mapping.items():
-        s, n = re.subn(r"\b" + old + r"\b", new, s)
-        counts[old] += n
-    if s != original:
-        p.write_text(s, encoding="utf-8")
-assert all(counts.values()), counts
-print("APBS migrated constants:", counts)
+# The 5.0x-dev APBS branch already targets SPT 5.0 and carries its
+# migrated item constants. The release branch needs the explicit 4.1->5.0
+# ItemTpl mapping below; keep both source paths deterministic.
+if os.environ.get("APBS_UPSTREAM_PREPORTED") != "1":
+    mapping = {
+        "MACHINEGUN_KALASHNIKOV_PKTM_762X54R_MODERNIZED_TANK_MACHINE_GUN": "STATIONARYWEAPON_KALASHNIKOV_PKTM_762X54R_MODERNIZED_TANK_MACHINE_GUN",
+        "REVOLVER_MTS25512_12GA_SHOTGUN": "REVOLVERSHOTGUN_MTS25512_12GA_SHOTGUN",
+        "REVOLVER_MILKOR_M32A1_MSGL_40MM_GRENADE_LAUNCHER": "REVOLVERLAUNCHER_MILKOR_M32A1_MSGL_40MM_GRENADE_LAUNCHER",
+        "KNIFE_SUPERFORS_DB_2020_DEAD_BLOW_HAMMER": "TWOHANDEDMELEE_SUPERFORS_DB_2020_DEAD_BLOW_HAMMER",
+        "KNIFE_INFECTIOUS_STRIKE": "ONEHANDEDSHORTMELEE_INFECTIOUS_STRIKE",
+        "KNIFE_CHAINED_LABRYS": "TWOHANDEDMELEE_CHAINED_LABRYS",
+        "MACHINEGUN_NSV_UTYOS_127X108_HEAVY_MACHINE_GUN": "STATIONARYWEAPON_NSV_UTYOS_127X108_HEAVY_MACHINE_GUN",
+        "MACHINEGUN_AGS30_30X29MM_AUTOMATIC_GRENADE_LAUNCHER": "STATIONARYWEAPON_AGS30_30X29MM_AUTOMATIC_GRENADE_LAUNCHER",
+        "ASSAULTCARBINE_AS_VAL_9X39_SPECIAL_ASSAULT_RIFLE": "ASSAULTRIFLE_AS_VAL_9X39_SPECIAL_ASSAULT_RIFLE",
+        "HEADWEAR_JACKOLANTERN_TACTICAL_PUMPKIN_HELMET": "HELMET_JACKOLANTERN_TACTICAL_PUMPKIN",
+        "HEADWEAR_MASKA1SCH_BULLETPROOF_HELMET_CHRISTMAS_EDITION": "HELMET_MASKA1SCH_BULLETPROOF_HELMET_CHRISTMAS_EDITION",
+        "ARMOREDEQUIPMENT_MASKA1SCH_FACE_SHIELD_KILLA_EDITION": "FACESHIELDS_MASKA1SCH_FACE_SHIELD_KILLA_EDITION",
+        "SMG_SOYUZTM_STM9_GEN2_9X19_CARBINE": "ASSAULTCARBINE_SOYUZTM_STM9_GEN2_9X19_CARBINE",
+    }
+    counts = {key: 0 for key in mapping}
+    for p in (root / "ProgressiveBotSystem").rglob("*.cs"):
+        text = p.read_text(encoding="utf-8-sig")
+        original = text
+        for old, new in mapping.items():
+            text, n = re.subn(r"\\b" + old + r"\\b", new, text)
+            counts[old] += n
+        if text != original:
+            p.write_text(text, encoding="utf-8")
+    assert all(counts.values()), counts
+    print("APBS migrated constants:", counts)
+else:
+    print("APBS source is already on the SPT 5.0x-dev branch; skipping 4.1 ItemTpl migration.")
 
 # The SPT IL2CPP analyzer flagged the managed generic type test.
 replace("HarmonyProfiles/src/PBT.Client/UI/Connection.cs",
