@@ -1008,7 +1008,7 @@ before_profile = before_profile.replace(
 )
 before_profile = before_profile.replace("____reportPanel", "reportPanel")
 before_profile = before_profile.replace(
-    "    {\\n        if (reportPanel != null",
+    "    {\n        if (reportPanel != null",
     """    {
         var reportPanel = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_reportPanel")?.GetValue(__instance) as ReportPanel;
         if (reportPanel != null""",
@@ -1227,8 +1227,8 @@ internal static class BtrGuard
 # exposes the hideout button as a property. Keep the optional guard fail-soft.
 hideout_visit = root / "HarmonyProfiles/src/PBT.Client/UI/HideoutVisitGuard.cs"
 s = hideout_visit.read_text(encoding="utf-8-sig")
-if "using EFT;\\n" not in s:
-    s = s.replace("using System.Reflection;\\n", "using System.Reflection;\\nusing EFT;\\n", 1)
+if "using EFT;\n" not in s:
+    s = s.replace("using System.Reflection;\n", "using System.Reflection;\nusing EFT;\n", 1)
 s = s.replace(
     'm => m.Name == "Show" && m.GetParameters().Length == 4',
     'm => m.Name == "Show" && m.GetParameters().Length == 5 && m.GetParameters().Any(parameter => parameter.ParameterType == typeof(OtherPlayerProfile)) && m.GetParameters().Any(parameter => parameter.ParameterType == typeof(IEftSession))',
