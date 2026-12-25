@@ -77,6 +77,7 @@ foreach (var file in files)
             "ExitStatusScreenController",
             "CheckDeadTargetHostilityRule",
             "TarkovApplication",
+            "TaskCompletionSource`1",
             "ReportButton",
             "ComplementaryButton",
             "DefaultUiButtonNewStyle",
@@ -107,6 +108,13 @@ foreach (var file in files)
                     && !mn.Contains("LocalGame", StringComparison.OrdinalIgnoreCase)
                     && !mn.Contains("Match", StringComparison.OrdinalIgnoreCase)
                     && !mn.Contains("Game", StringComparison.OrdinalIgnoreCase)) continue;
+                if (diagnosticType && name == "TaskCompletionSource`1"
+                    && !mn.Contains("Task", StringComparison.OrdinalIgnoreCase)
+                    && !mn.Contains("Result", StringComparison.OrdinalIgnoreCase)
+                    && !mn.Contains("Exception", StringComparison.OrdinalIgnoreCase)
+                    && !mn.StartsWith(".ctor", StringComparison.Ordinal)) continue;
+                if (diagnosticType && name == "TaskCompletionSource`1"
+                    && ns != "Il2CppSystem.Threading.Tasks") continue;
                 if (!diagnosticType && name == "Player" && mn != "OnBeenKilledByAggressor") continue;
                 if (!diagnosticType && name == "GameWorld" && mn is not ("OnGameStarted" or "RegisterPlayer" or "UnregisterPlayer" or "Dispose")) continue;
                 if (!diagnosticType && name == "ClientBackendSession" && mn != "GetOtherPlayerProfile") continue;
