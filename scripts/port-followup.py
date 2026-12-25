@@ -1043,6 +1043,71 @@ for path, old, new in jtoken_migrations:
 # SPT 5 renamed the hostility-evaluation arguments. Use positional Harmony
 # names in both the signature and body; do not inject aliases into expression bodies.
 pbt_client_root = root / "HarmonyProfiles/src/PBT.Client"
+
+# IL2CPP's Newtonsoft bridge exposes JObject's managed GetEnumerator with an
+# incompatible Il2CppSystem IEnumerator signature. Parse the price response
+# with System.Text.Json instead of enumerating JObject.
+replace(
+    "HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+    """    private static void LoadPrices()
+    {
+        if (prices.Count > 0)
+            return;
+        try
+        {
+            if (JObject.Parse(RequestHandler.PostJson("/pbt/raid/prices", "{}"))["Prices"] is JObject table)
+                foreach (var pair in table)
+                    prices[pair.Key] = (int)Math.Min(int.MaxValue, pair.Value?.Value<double>() ?? 0);
+            Log($"Loaded {prices.Count} loot prices.");
+        }
+        catch (Exception ex)
+        {
+            Plugin.Report("Loot prices unavailable: " + ex.Message);
+        }
+    }""",
+    """    private static void LoadPrices()
+    {
+        if (prices.Count > 0)
+            return;
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(
+                RequestHandler.PostJson("/pbt/raid/prices", "{}")
+            );
+            if (
+                document.RootElement.TryGetProperty("Prices", out var table)
+                && table.ValueKind == System.Text.Json.JsonValueKind.Object
+            )
+            {
+                foreach (var property in table.EnumerateObject())
+                {
+                    if (!property.Value.TryGetDouble(out var value))
+                        continue;
+                    prices[property.Name] = (int)Math.Min(int.MaxValue, Math.Max(0d, value));
+                }
+            }
+            Log($"Loaded {prices.Count} loot prices.");
+        }
+        catch (Exception ex)
+        {
+            Plugin.Report("Loot prices unavailable: " + ex.Message);
+        }
+    }"""
+)
+
+# Avoid Newtonsoft's Formatting overloads: the IL2CPP bridge's generated
+# JToken.ToString(Formatting, Il2CppReferenceArray<JsonConverter>) is absent.
+for source_file in pbt_client_root.rglob("*.cs"):
+    source_text = source_file.read_text(encoding="utf-8-sig")
+    source_text, formatting_count = re.subn(
+        r"\\.ToString\\(\\s*(?:Newtonsoft\\.Json\\.)?Formatting\\.None\\s*\\)",
+        ".ToString()",
+        source_text,
+    )
+    if formatting_count:
+        source_file.write_text(source_text, encoding="utf-8")
+        print(f"Migrated {formatting_count} Newtonsoft Formatting.None ToString call(s) in {source_file}")
+
 for source_file in pbt_client_root.rglob("*.cs"):
     source_text = source_file.read_text(encoding="utf-8-sig")
     match = re.search(
