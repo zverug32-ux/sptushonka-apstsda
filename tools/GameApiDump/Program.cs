@@ -45,7 +45,16 @@ foreach (var file in files)
             "HideoutPlayerOwner",
             "BotHostilityService",
             "HostilityEvaluationResult",
-            "DefaultUIButton"
+            "DefaultUIButton",
+            "BotGroupInnerHostilityData",
+            "PlayerHostilityData",
+            "BotHostilityData",
+            "BotHostilityStatus",
+            "BotGroupHostility",
+            "OtherPlayerProfileScreen",
+            "OverallStatsPanel",
+            "ReportPanel",
+            "ExitStatusScreenController"
         };
         foreach (var h in md.TypeDefinitions)
         {
