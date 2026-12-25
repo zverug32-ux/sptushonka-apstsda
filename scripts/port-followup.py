@@ -1043,7 +1043,7 @@ for path, old, new in jtoken_migrations:
 pbt_client_root = root / "HarmonyProfiles/src/PBT.Client"
 for source_file in pbt_client_root.rglob("*.cs"):
     source_text = source_file.read_text(encoding="utf-8-sig")
-    match = re.search(r"\bTruceHostility\s*\(([^)]*)\)", source_text)
+    match = re.search(r"(?m)^\s*(?:private|internal|public)\s+static\s+[\w.<>,?]+\s+TruceHostility\s*\(([^)]*)\)", source_text)
     if not match:
         continue
     parameters = match.group(1)
