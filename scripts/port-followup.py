@@ -187,12 +187,9 @@ p.write_text(s, encoding="utf-8")
 # Match by argument position instead of the obsolete parameter names.
 p = root / "BotPlacementSystem/Client/Patches/IsPlayerEnemyPatch.cs"
 s = p.read_text(encoding="utf-8-sig")
-m = re.search(r"private static bool PatchPrefix\((.*?)\)\s*\{", s, re.S)
-assert m, "Expected hostility prefix"
-sig, n1 = re.subn(r"\bsource\b", "__0", m.group(1))
-sig, n2 = re.subn(r"\btarget\b", "__1", sig)
-assert n1 == n2 == 1
-s = s[:m.start()] + "private static bool PatchPrefix(" + sig + ")\n    {\n        var source = __0;\n        var target = __1;" + s[m.end():]
+s, n1 = re.subn(r"\bsource\b", "__0", s)
+s, n2 = re.subn(r"\btarget\b", "__1", s)
+assert n1 >= 1 and n2 >= 1
 p.write_text(s, encoding="utf-8")
 
 # Native fields are exposed as IL2CPP properties, so Harmony's ____field
