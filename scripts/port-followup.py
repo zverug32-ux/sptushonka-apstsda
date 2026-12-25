@@ -1410,10 +1410,6 @@ matching_replacements = [
         "method?.ReturnType != typeof(Il2CppSystem.Threading.Tasks.Task)",
     ),
     (
-        "var bots = AccessTools.Method(typeof(LocalGame), nameof(LocalGame.vmethod_1));",
-        'var bots = AccessTools.Method(typeof(LocalGame), "LocalBotsSpawnInitialization");',
-    ),
-    (
         "private static void AwaitingPlayers(LocalGame __instance, ref Task __result)",
         "private static void AwaitingPlayers(LocalGame __instance, ref Il2CppSystem.Threading.Tasks.Task __result)",
     ),
@@ -1458,6 +1454,15 @@ for old, new in matching_replacements:
     if old not in matching_source:
         raise RuntimeError(f"Matching SPT 5 task bridge source not found: {old[:100]}")
     matching_source = matching_source.replace(old, new, 1)
+
+matching_source, bots_hook_count = re.subn(
+    r"var bots = AccessTools\\.Method\\(typeof\\(LocalGame\\),\\s*[^;]+\\);",
+    'var bots = AccessTools.Method(typeof(LocalGame), "LocalBotsSpawnInitialization");',
+    matching_source,
+    count=1,
+)
+if bots_hook_count != 1:
+    raise RuntimeError(f"Expected one SPT 5 LocalGame bot-spawn hook, migrated {bots_hook_count}")
 
 bridge_methods = """    private static Type? FindLoadedType(string fullName)
     {
