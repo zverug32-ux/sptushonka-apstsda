@@ -388,6 +388,50 @@ pbt_store.write_text(s, encoding="utf-8")
 
 
 
+# PBT profile-gear generation must resolve SPT 5.0 PMC template aliases too.
+pbt_gear = root / "HarmonyProfiles/src/PBT.Server/Apbs/CareerGear.cs"
+s = pbt_gear.read_text(encoding="utf-8-sig")
+old_gear_lookup = """    private JsonObject GenerateIsolatedEquipment(Career career, MongoId session, int extraTiers = 0, bool cheaterLook = true)
+    {
+        if (gearFactory is null || !bots.Types.TryGetValue(career.Side.ToLowerInvariant(), out var source))
+        {
+            throw new InvalidOperationException("APBS PMC equipment services are unavailable.");
+        }"""
+new_gear_lookup = """    internal static BotType? ResolvePmcTemplate(Dictionary<string, BotType?> botTypes, string side)
+    {
+        string normalized = side.ToLowerInvariant();
+        string[] keys = normalized switch
+        {
+            "usec" => ["pmcusec", "usec"],
+            "bear" => ["pmcbear", "bear"],
+            _ => throw new ArgumentOutOfRangeException(nameof(side), side, "Expected Usec or Bear.")
+        };
+
+        foreach (var key in keys)
+        {
+            var match = botTypes.FirstOrDefault(entry =>
+                string.Equals(entry.Key, key, StringComparison.OrdinalIgnoreCase));
+            if (match.Value is not null)
+                return match.Value;
+        }
+
+        return null;
+    }
+
+    private JsonObject GenerateIsolatedEquipment(Career career, MongoId session, int extraTiers = 0, bool cheaterLook = true)
+    {
+        if (gearFactory is null)
+            throw new InvalidOperationException("APBS gear factory is unavailable.");
+
+        var source = ResolvePmcTemplate(bots.Types, career.Side);
+        if (source is null)
+            throw new InvalidOperationException(
+                $"SPT PMC template for {career.Side} is unavailable. Tried pmc{career.Side.ToLowerInvariant()} and legacy {career.Side.ToLowerInvariant()}."
+            );"""
+assert s.count(old_gear_lookup) == 1, "Unexpected PBT gear lookup source block"
+s = s.replace(old_gear_lookup, new_gear_lookup, 1)
+pbt_gear.write_text(s, encoding="utf-8")
+
 # Bot Callsigns 3.0.0 still looked up the pre-5.0 "usec"/"bear" aliases.
 # SPT 5.0 stores those templates as "pmcusec"/"pmcbear". Resolve current keys
 # first, keep legacy fallbacks, and report names actually inserted.
