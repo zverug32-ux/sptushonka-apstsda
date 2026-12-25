@@ -108,6 +108,12 @@ jobs:
           dotnet run --project tools/GameApiDump/GameApiDump.csproj -- upstream/BotPlacementSystem/Client/obj/project.assets.json
           dotnet build upstream/BotPlacementSystem/Client/acidphantasm-botplacementsystem.csproj --configuration Release --no-restore
 
+      - name: Verify client Newtonsoft assembly identity
+        if: ${{ !cancelled() && steps.port_ready.outcome == 'success' }}
+        run: |
+          dotnet run --project tools/GameApiDump/GameApiDump.csproj -- --check-reference upstream/HarmonyProfiles/src/PBT.Client/bin/Release/net10.0/PBT.Client.dll Newtonsoft.Json 13.0.0.0
+          dotnet run --project tools/GameApiDump/GameApiDump.csproj -- --check-reference upstream/BotPlacementSystem/Client/bin/Release/net10.0/acidphantasm-botplacementsystem.dll Newtonsoft.Json 13.0.0.0
+
       - name: Restore and build APBS server
         if: ${{ !cancelled() && steps.port_ready.outcome == 'success' }}
         run: |
