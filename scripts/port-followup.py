@@ -1061,17 +1061,6 @@ hideout_gate = root / "HarmonyProfiles/src/PBT.Client/UI/HideoutAccessGate.cs"
 s = hideout_gate.read_text(encoding="utf-8-sig")
 print("### HideoutAccessGate before SPT 5.0 patch")
 print("\\n".join(line for line in s.splitlines() if any(token in line for token in ("FieldInfo", "PropertyInfo", "MemberInfo", "GameMember", "AccessTools", "Show", "Rear", "Owner", "EnterButton", "EnabledTip", "DisabledTip"))))
-for name, typ, member in (
-    ("Rear", "HideoutScreenOverlay", "_hideoutRear"),
-    ("Owner", "HideoutScreenRear", "_playerOwner"),
-    ("EnterButton", "HideoutScreenOverlay", "_enterHideoutButtonSpawner"),
-    ("EnabledTip", "DefaultUIButton", "_enabledTooltip"),
-    ("DisabledTip", "DefaultUIButton", "_disabledTooltip"),
-):
-    old = f'private static readonly FieldInfo {name} = AccessTools.Field(typeof({typ}), "{member}");'
-    new = f'private static readonly PropertyInfo {name} = AccessTools.Property(typeof({typ}), "{member}");'
-    assert s.count(old) == 1, f"HideoutAccessGate {name} member declaration changed"
-    s = s.replace(old, new, 1)
 old_show = """        var show = AccessTools.Method(
             typeof(HideoutScreenOverlay),
             "Show",
@@ -1092,11 +1081,6 @@ new_show = """        var show = AccessTools.FirstMethod(
         );"""
 assert s.count(old_show) == 1, "HideoutScreenOverlay.Show lookup changed"
 s = s.replace(old_show, new_show, 1)
-s = s.replace("Rear?.FieldType", "Rear?.PropertyType")
-s = s.replace("Owner?.FieldType", "Owner?.PropertyType")
-s = s.replace("EnterButton?.FieldType", "EnterButton?.PropertyType")
-s = s.replace("EnabledTip?.FieldType", "EnabledTip?.PropertyType")
-s = s.replace("DisabledTip?.FieldType", "DisabledTip?.PropertyType")
 hideout_gate.write_text(s, encoding="utf-8")
 
 
@@ -1237,6 +1221,8 @@ internal static class BtrGuard
 # exposes the hideout button as a property. Keep the optional guard fail-soft.
 hideout_visit = root / "HarmonyProfiles/src/PBT.Client/UI/HideoutVisitGuard.cs"
 s = hideout_visit.read_text(encoding="utf-8-sig")
+print("### HideoutVisitGuard before SPT 5.0 patch")
+print("\\n".join(line for line in s.splitlines() if any(token in line for token in ("FieldInfo", "PropertyInfo", "MemberInfo", "GameMember", "AccessTools", "Show", "HideoutButton", "MenuScreen", "ProfileShown", "SetAvailability"))))
 s = s.replace(
     'private static readonly FieldInfo HideoutButton = AccessTools.Field(typeof(OtherPlayerProfileScreen), "_hideoutButton");',
     'private static readonly PropertyInfo HideoutButton = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_hideoutButton");',
