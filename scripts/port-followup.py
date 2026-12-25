@@ -1044,6 +1044,113 @@ for path, old, new in jtoken_migrations:
 # names in both the signature and body; do not inject aliases into expression bodies.
 pbt_client_root = root / "HarmonyProfiles/src/PBT.Client"
 
+# Map indicators must not enumerate JObject.Properties through the IL2CPP
+# Newtonsoft bridge; use the managed System.Text.Json parser.
+replace(
+    "HarmonyProfiles/src/PBT.Client/UI/MapIndicators.cs",
+    """    private static async Task Fetch()
+    {
+        try
+        {
+            var response = JObject.Parse(await RequestHandler.GetJsonAsync("/pbt/world/maps"));
+            if (response.Value<int>("ProtocolVersion") != 1 || response["Maps"] is not JObject maps)
+            {
+                return;
+            }
+
+            var next = new Dictionary<string, Stat>(StringComparer.OrdinalIgnoreCase);
+            foreach (var map in maps.Properties())
+                next[map.Name] = new Stat
+                {
+                    Share = map.Value.Value<double>("Share"),
+                    QueueSeconds = map.Value.Value<int>("QueueSeconds"),
+                    WeeklyBoss = map.Value.Value<bool>("WeeklyBoss"),
+                };
+            stats = next;
+            changed = true;
+        }
+        catch (Exception ex)
+        {
+            Plugin.Report("Map online fetch failed: " + ex.Message);
+        }
+    }""",
+    """    private static async Task Fetch()
+    {
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(
+                await RequestHandler.GetJsonAsync("/pbt/world/maps")
+            );
+            var rootElement = document.RootElement;
+            if (
+                !rootElement.TryGetProperty("ProtocolVersion", out var protocol)
+                || !protocol.TryGetInt32(out var version)
+                || version != 1
+                || !rootElement.TryGetProperty("Maps", out var maps)
+                || maps.ValueKind != System.Text.Json.JsonValueKind.Object
+            )
+                return;
+
+            var next = new Dictionary<string, Stat>(StringComparer.OrdinalIgnoreCase);
+            foreach (var map in maps.EnumerateObject())
+            {
+                var value = map.Value;
+                double share = value.TryGetProperty("Share", out var shareElement)
+                    && shareElement.TryGetDouble(out var shareValue) ? shareValue : 0d;
+                int queueSeconds = value.TryGetProperty("QueueSeconds", out var queueElement)
+                    && queueElement.TryGetInt32(out var queueValue) ? queueValue : 0;
+                bool weeklyBoss = value.TryGetProperty("WeeklyBoss", out var bossElement)
+                    && bossElement.ValueKind == System.Text.Json.JsonValueKind.True;
+                next[map.Name] = new Stat
+                {
+                    Share = share,
+                    QueueSeconds = queueSeconds,
+                    WeeklyBoss = weeklyBoss,
+                };
+            }
+            stats = next;
+            changed = true;
+        }
+        catch (Exception ex)
+        {
+            Plugin.Report("Map online fetch failed: " + ex.Message);
+        }
+    }"""
+)
+
+# AccessTools.TypeByName scans every loaded assembly and calls GetTypes(),
+# which raises ReflectionTypeLoadException for SPT 5 IL2CPP wrapper assemblies.
+# Resolve optional ORBIT types by exact name in each loaded assembly instead.
+replace(
+    "HarmonyProfiles/src/PBT.Client/Cheaters/OrbitCompat.cs",
+    "internal static void Install(Harmony h) => harmony = h;",
+    """internal static void Install(Harmony h) => harmony = h;
+
+    private static Type? FindLoadedType(string fullName)
+    {
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            try
+            {
+                var type = assembly.GetType(fullName, false);
+                if (type is not null)
+                    return type;
+            }
+            catch { }
+        }
+        return null;
+    }"""
+)
+replace("HarmonyProfiles/src/PBT.Client/Cheaters/OrbitCompat.cs",
+        'AccessTools.TypeByName("Orbit.Api.OrbitBotControl")',
+        'FindLoadedType("Orbit.Api.OrbitBotControl")')
+replace("HarmonyProfiles/src/PBT.Client/Cheaters/OrbitCompat.cs",
+        'AccessTools.TypeByName("Orbit.Systems.DormancySystem")',
+        'FindLoadedType("Orbit.Systems.DormancySystem")')
+replace("HarmonyProfiles/src/PBT.Client/Cheaters/OrbitCompat.cs",
+        'AccessTools.TypeByName("Orbit.Systems.NativeGhostSystem")',
+        'FindLoadedType("Orbit.Systems.NativeGhostSystem")')
+
 # IL2CPP's Newtonsoft bridge exposes JObject's managed GetEnumerator with an
 # incompatible Il2CppSystem IEnumerator signature. Parse the price response
 # with System.Text.Json instead of enumerating JObject.
