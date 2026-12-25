@@ -88,6 +88,79 @@ catch (Exception e)
 }
 try
 {
+    var inventoryPatch = assembly.GetType("ProgressiveBotSystem.Patches.GenerateInventoryPatch")
+        ?? throw new Exception("APBS inventory patch type missing");
+    var levelPatch = assembly.GetType("ProgressiveBotSystem.Patches.GenerateBotLevel")
+        ?? throw new Exception("APBS level patch type missing");
+
+    Type StaticServiceType(Type owner, string name)
+    {
+        var field = owner.GetField(name, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+            ?? throw new Exception($"APBS service field {owner.Name}.{name} missing");
+        if (!field.IsStatic) throw new Exception($"APBS service field {name} is not static");
+        return field.FieldType;
+    }
+
+    var generatorType = StaticServiceType(inventoryPatch, "_customBotInventoryGenerator");
+    var equipmentHelperType = StaticServiceType(inventoryPatch, "_botEquipmentHelper");
+    var lootGeneratorType = StaticServiceType(inventoryPatch, "_customBotLootGenerator");
+    var tierHelperType = StaticServiceType(levelPatch, "_tierHelper");
+
+    var chancesType = assembly.GetType("ProgressiveBotSystem.Models.ApbsChances")
+        ?? throw new Exception("APBS ApbsChances model missing");
+    var generationType = assembly.GetType("ProgressiveBotSystem.Models.ApbsGeneration")
+        ?? throw new Exception("APBS ApbsGeneration model missing");
+    var questType = assembly.GetType("ProgressiveBotSystem.Models.QuestData")
+        ?? throw new Exception("APBS QuestData model missing");
+
+    MethodInfo Method(Type owner, string name, int parameterCount) =>
+        owner.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .SingleOrDefault(m => m.Name == name && m.GetParameters().Length == parameterCount)
+        ?? throw new Exception($"APBS method {owner.Name}.{name}/{parameterCount} missing");
+
+    string[] Parameters(MethodInfo method) => method.GetParameters().Select(p => p.ParameterType.Name).ToArray();
+    void Expect(MethodInfo method, params string[] expected)
+    {
+        if (!Parameters(method).SequenceEqual(expected))
+            throw new Exception($"APBS {method.DeclaringType?.Name}.{method.Name} contract changed: {string.Join(", ", Parameters(method))}");
+    }
+
+    var equipment = Method(generatorType, "GenerateAndAddEquipmentToBot", 8);
+    Expect(equipment, "MongoId", "MongoId", "BotTypeInventory", "ApbsChances", "BotBaseInventory", "BotGenerationDetails", "Int32", "QuestData");
+    var weapons = Method(generatorType, "GenerateAndAddWeaponsToBot", 9);
+    Expect(weapons, "MongoId", "BotTypeInventory", "ApbsChances", "MongoId", "BotBaseInventory", "BotGenerationDetails", "ApbsGeneration", "Int32", "QuestData");
+    var loot = Method(lootGeneratorType, "GenerateLoot", 7);
+    Expect(loot, "MongoId", "MongoId", "BotType", "BotGenerationDetails", "BotBaseInventory", "Int32", "Int32");
+
+    var chances = equipmentHelperType.GetMethod(
+        "GetChancesByBotRole",
+        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+        null,
+        new[] { typeof(string), typeof(int) },
+        null
+    ) ?? throw new Exception("APBS GetChancesByBotRole(string, int) missing");
+    if (chances.ReturnType != chancesType) throw new Exception("APBS chance helper return type changed");
+    var tier = tierHelperType.GetMethod(
+        "GetTierByLevel",
+        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+        null,
+        new[] { typeof(int) },
+        null
+    ) ?? throw new Exception("APBS GetTierByLevel(int) missing");
+    if (tier.ReturnType != typeof(int)) throw new Exception("APBS tier helper return type changed");
+    if (chancesType.GetProperty("Generation")?.PropertyType != generationType)
+        throw new Exception("APBS ApbsChances.Generation type changed");
+
+    Console.WriteLine("PASS PBT APBS gear bridge contract: inventory, weapons, loot, chances and tier services");
+}
+catch (Exception e)
+{
+    failures.Add("PBT APBS gear bridge contract");
+    Console.Error.WriteLine(e);
+}
+
+try
+{
     var pmc = (SPTarkov.Server.Core.Models.Spt.Config.PmcConfig)RuntimeHelpers.GetUninitializedObject(typeof(SPTarkov.Server.Core.Models.Spt.Config.PmcConfig));
     pmc.HostilitySettings = new() { ["pmcUSEC"] = new() };
     var bots = (SPTarkov.Server.Core.Models.Spt.Tables.BotTable)RuntimeHelpers.GetUninitializedObject(typeof(SPTarkov.Server.Core.Models.Spt.Tables.BotTable));
