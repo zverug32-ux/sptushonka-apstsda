@@ -538,3 +538,12 @@ newtonsoft_items = """  <ItemGroup>
 project_text, n = re.subn(r"</Project>", newtonsoft_items + "</Project>", project_text, count=1)
 assert n == 1, "Could not add PBT client Newtonsoft compile reference"
 pbt_project.write_text(project_text, encoding="utf-8")
+
+
+# EFT exposes its own Il2Cpp JsonConvert overloads in the client namespace.
+# Force the managed Newtonsoft serializer for this plain HTTP JSON payload.
+replace(
+    "HarmonyProfiles/src/PBT.Client/UI/HideoutAccessGate.cs",
+    "JsonConvert.SerializeObject(new { AccountId = account })",
+    "Newtonsoft.Json.JsonConvert.SerializeObject(new { AccountId = account })"
+)
