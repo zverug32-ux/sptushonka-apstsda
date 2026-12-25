@@ -1053,6 +1053,8 @@ lifetime = lifetime.replace(
 )
 lifetime = lifetime.replace("____pmcStats", "pmcStats").replace("____registrationDate", "registrationDate").replace("____selfStats", "selfStats").replace("____overallLifetimeLabel", "overallLifetimeLabel")
 s = s[:lifetime_start] + lifetime + s[lifetime_end:]
+print("### DeathProfileUi post-migration lines 105-135")
+print("\\n".join(f"{index + 1}: {line}" for index, line in enumerate(s.splitlines()) if 105 <= index + 1 <= 135))
 death_ui.write_text(s, encoding="utf-8")
 
 
