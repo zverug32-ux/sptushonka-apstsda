@@ -1339,6 +1339,12 @@ if debug_index >= 0:
     print("PBT DEBUG IsTruced method:\n" + cheater_source[debug_start:debug_end])
 else:
     print("PBT DEBUG IsTruced method not found")
+debug_truce_lines = [
+    f"{index + 1}: {line}"
+    for index, line in enumerate(cheater_source.splitlines())
+    if "truceGroups" in line
+]
+print("PBT DEBUG truceGroups references:\\n" + "\\n".join(debug_truce_lines))
 truce_pattern = (
     r"private static void TruceHostility\(\s*"
     r"BotGroupInnerHostilityData __0,\s*"
