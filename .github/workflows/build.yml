@@ -85,11 +85,15 @@ jobs:
           dotnet restore upstream/HarmonyProfiles/src/PBT.Server/PBT.Server.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
           dotnet build upstream/HarmonyProfiles/src/PBT.Server/PBT.Server.csproj --configuration Release --no-restore
 
-      - name: Restore and build PBT IL2CPP client
+      - name: Restore and inspect SPT 5 client API for PBT
         if: ${{ !cancelled() && steps.port_ready.outcome == 'success' }}
         run: |
           dotnet restore upstream/HarmonyProfiles/src/PBT.Client/PBT.Client.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
-          dotnet build upstream/HarmonyProfiles/src/PBT.Client/PBT.Client.csproj --configuration Release --no-restore
+          dotnet run --project tools/GameApiDump/GameApiDump.csproj -- upstream/HarmonyProfiles/src/PBT.Client/obj/project.assets.json
+
+      - name: Build PBT IL2CPP client
+        if: ${{ !cancelled() && steps.port_ready.outcome == 'success' }}
+        run: dotnet build upstream/HarmonyProfiles/src/PBT.Client/PBT.Client.csproj --configuration Release --no-restore
 
       - name: Restore and build ABPS server
         if: ${{ !cancelled() && steps.port_ready.outcome == 'success' }}
