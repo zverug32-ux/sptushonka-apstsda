@@ -721,7 +721,7 @@ replace(
 abps_project = root / "BotPlacementSystem/Client/acidphantasm-botplacementsystem.csproj"
 abps_text = abps_project.read_text(encoding="utf-8-sig")
 abps_text = re.sub(
-    r"\\s*<Reference Include=\"Newtonsoft\\.Json\">.*?</Reference>",
+    r'\s*<Reference Include="Newtonsoft\.Json">.*?</Reference>',
     "",
     abps_text,
     flags=re.S
