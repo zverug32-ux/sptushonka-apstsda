@@ -64,6 +64,9 @@ jobs:
       # These legacy patches cannot be registered on the new server. Preserve
       # the upstream generators; late-scav wave rebuilding needs a new client
       # timing integration before it can be restored.
+      - name: Apply source API migrations
+        run: python3 scripts/port-followup.py
+
       - name: Exclude obsolete server raid-time hooks
         id: port_ready
         shell: bash
@@ -98,6 +101,7 @@ jobs:
         if: ${{ !cancelled() && steps.port_ready.outcome == 'success' }}
         run: |
           dotnet restore upstream/BotPlacementSystem/Client/acidphantasm-botplacementsystem.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
+          dotnet run --project tools/GameApiDump/GameApiDump.csproj -- upstream/BotPlacementSystem/Client/obj/project.assets.json
           dotnet build upstream/BotPlacementSystem/Client/acidphantasm-botplacementsystem.csproj --configuration Release --no-restore
 
       - name: Restore and build APBS server
