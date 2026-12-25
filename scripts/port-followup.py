@@ -1318,6 +1318,27 @@ for source_file in pbt_client_root.rglob("*.cs"):
 # CheckDeadTargetHostilityRule returns the 4-byte BotHostilityStatus enum.
 cheater_roster = pbt_client_root / "Cheaters/CheaterRoster.cs"
 cheater_source = cheater_roster.read_text(encoding="utf-8-sig")
+
+# Temporary CI diagnostic: expose the exact pointer conversion used by the
+# pinned PBT source before applying the SPT 5 runtime fix.
+debug_match = re.search(r"\\bIsTruced\\s*\\(", cheater_source)
+if debug_match:
+    debug_start = cheater_source.rfind("\\n", 0, debug_match.start()) + 1
+    debug_open = cheater_source.find("{", debug_match.end())
+    debug_end = debug_open
+    depth = 0
+    if debug_open >= 0:
+        for index in range(debug_open, len(cheater_source)):
+            if cheater_source[index] == "{":
+                depth += 1
+            elif cheater_source[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    debug_end = index + 1
+                    break
+    print("PBT DEBUG IsTruced method:\\n" + cheater_source[debug_start:debug_end])
+else:
+    print("PBT DEBUG IsTruced method not found")
 truce_pattern = (
     r"private static void TruceHostility\(\s*"
     r"BotGroupInnerHostilityData __0,\s*"
