@@ -1100,7 +1100,7 @@ replace(
 for source_file in pbt_client_root.rglob("*.cs"):
     source_text = source_file.read_text(encoding="utf-8-sig")
     source_text, formatting_count = re.subn(
-        r"\\.ToString\\(\\s*(?:Newtonsoft\\.Json\\.)?Formatting\\.None\\s*\\)",
+        r"\.ToString\(\s*(?:Newtonsoft\.Json\.)?Formatting\.None\s*\)",
         ".ToString()",
         source_text,
     )
