@@ -740,21 +740,16 @@ assert n == 1, "Could not add SPT 5 Newtonsoft compile reference to ABPS client"
 abps_project.write_text(abps_text, encoding="utf-8")
 replace(
     "BotPlacementSystem/Client/Plugin.cs",
-    "using BepInEx;",
-    "using System.Linq;\nusing BepInEx;"
-)
-replace(
-    "BotPlacementSystem/Client/Plugin.cs",
-    "LogSource = Logger;",
-    """        LogSource = Logger;
-        var eftAssembly = typeof(Player).Assembly;
-        var expectedNewtonsoft = eftAssembly.GetReferencedAssemblies()
-            .FirstOrDefault(reference => reference.Name == "Newtonsoft.Json");
+    "new BossSpawnScenarioStopPatch().Enable();",
+    """        System.Reflection.AssemblyName? expectedNewtonsoft = null;
+        foreach (var reference in typeof(Player).Assembly.GetReferencedAssemblies())
+            if (reference.Name == "Newtonsoft.Json") { expectedNewtonsoft = reference; break; }
         var loadedNewtonsoft = typeof(Newtonsoft.Json.JsonConverter).Assembly;
-        LogSource.LogInfo(
+        Logger.LogInfo(
             $"[ABPS] Assembly-CSharp expects Newtonsoft.Json {expectedNewtonsoft?.Version}; " +
             $"runtime loaded {loadedNewtonsoft.GetName().Version} from {loadedNewtonsoft.Location}."
-        );"""
+        );
+        new BossSpawnScenarioStopPatch().Enable();"""
 )
 
 # EFT exposes its own Il2Cpp JsonConvert overloads in the client namespace.
