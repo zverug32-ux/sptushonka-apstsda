@@ -829,3 +829,471 @@ jtoken_migrations = [
 ]
 for path, old, new in jtoken_migrations:
     replace(path, old, new)
+
+
+# SPT 5.0 IL2CPP contract fixes verified against the pinned GameLibs metadata.
+# EFT's Assembly-CSharp references Newtonsoft.Json 13.0.0.0. Do not compile
+# either client against NuGet Newtonsoft.Json 13.0.3.0: that creates a second
+# JsonConverter contract and causes TypeLoadException while APBS loads EFT converters.
+for client_project in (
+    root / "HarmonyProfiles/src/PBT.Client/PBT.Client.csproj",
+    root / "BotPlacementSystem/Client/acidphantasm-botplacementsystem.csproj",
+):
+    project_text = client_project.read_text(encoding="utf-8-sig")
+    project_text = re.sub(
+        r'\s*<PackageReference Include="Newtonsoft\.Json"[^>]*/>',
+        "",
+        project_text,
+    )
+    project_text = re.sub(
+        r'\s*<Reference Include="Newtonsoft\.Json">.*?</Reference>',
+        "",
+        project_text,
+        flags=re.S,
+    )
+    assert "Newtonsoft.Json" not in project_text, f"Private Newtonsoft reference remains in {client_project}"
+    client_project.write_text(project_text, encoding="utf-8")
+
+
+# SPT 5.0's GetOtherPlayerProfile returns an IL2CPP Task, not System.Threading.Tasks.Task.
+# The custom PBT profile menu already owns the click flow, so wait for the upload
+# there rather than patching an incompatible return type.
+pbt_plugin = root / "HarmonyProfiles/src/PBT.Client/Plugin.cs"
+s = pbt_plugin.read_text(encoding="utf-8-sig")
+view_lookup = """            var view = AccessTools.Method(
+                typeof(ClientBackendSession),
+                nameof(ClientBackendSession.GetOtherPlayerProfile),
+                new[] { typeof(string) }
+            );
+"""
+assert s.count(view_lookup) == 1, "Unexpected PBT GetOtherPlayerProfile lookup"
+s = s.replace(view_lookup, "", 1)
+view_patch = """            if (view?.ReturnType == typeof(Task<Result<OtherPlayerProfileDescriptor>>))
+                harmony.Patch(view, prefix: new HarmonyMethod(typeof(Plugin), nameof(View)));
+            else
+                log?.LogWarning("PBT killer profile view delay disabled; GetOtherPlayerProfile uses an unsupported return type.");
+"""
+assert s.count(view_patch) == 1, "Unexpected PBT GetOtherPlayerProfile patch"
+s = s.replace(view_patch, "", 1)
+view_methods = """    private static bool View(ClientBackendSession __instance, string __0, ref Task<Result<OtherPlayerProfileDescriptor>> __result)
+    {
+        Task upload = pendingUpload;
+        if (__0 != pendingAccount || upload.IsCompleted)
+            return true;
+        __result = ViewAfterUpload(__instance, __0, upload);
+        return false;
+    }
+
+    private static async Task<Result<OtherPlayerProfileDescriptor>> ViewAfterUpload(
+        ClientBackendSession session,
+        string account,
+        Task upload
+    )
+    {
+        await upload;
+        return await session.GetOtherPlayerProfile(account);
+    }
+
+"""
+assert s.count(view_methods) == 1, "Unexpected PBT profile view delay methods"
+s = s.replace(view_methods, "", 1)
+wait_method = """    internal static async Task WaitForKillerUpload()
+    {
+        var upload = pendingUpload;
+        if (!upload.IsCompleted)
+        {
+            var completed = await Task.WhenAny(upload, Task.Delay(TimeSpan.FromSeconds(15)));
+            if (completed != upload)
+            {
+                log?.LogWarning("PBT killer snapshot upload is still pending after 15 seconds; opening the profile anyway.");
+                return;
+            }
+        }
+
+        try
+        {
+            await upload;
+        }
+        catch (Exception ex)
+        {
+            log?.LogWarning("PBT killer snapshot upload failed before profile view: " + ex.Message);
+        }
+    }
+
+"""
+started = "    private static void Started(GameWorld __instance)\n"
+assert s.count(started) == 1, "PBT Started insertion point missing"
+s = s.replace(started, wait_method + started, 1)
+pbt_plugin.write_text(s, encoding="utf-8")
+
+
+# Wait at the actual PBT profile-menu click before asking EFT to fetch the profile.
+killer_menu = root / "HarmonyProfiles/src/PBT.Client/UI/KillerProfileMenu.cs"
+s = killer_menu.read_text(encoding="utf-8-sig")
+old_open = """            await ItemUiContext.Instance.ShowPlayerProfileScreen(target, EItemViewType.OtherPlayerProfileSimple);"""
+new_open = """            await Plugin.WaitForKillerUpload();
+            if (this == null || !isActiveAndEnabled || revision != currentRevision)
+                return;
+            await ItemUiContext.Instance.ShowPlayerProfileScreen(target, EItemViewType.OtherPlayerProfileSimple);"""
+assert s.count(old_open) == 1, "Killer profile open call changed"
+s = s.replace(old_open, new_open, 1)
+killer_menu.write_text(s, encoding="utf-8")
+
+
+# SPT 5 exposes UI backing members as properties, not Harmony-injectable fields.
+death_ui = root / "HarmonyProfiles/src/PBT.Client/UI/DeathProfileUi.cs"
+s = death_ui.read_text(encoding="utf-8-sig")
+old_before = """    private static void BeforeShown(ReportPanel ____reportPanel)
+    {
+        if (____reportPanel == null)
+            return;
+        try
+        {
+            var menu = ____reportPanel.GetComponent<KillerProfileMenu>();"""
+new_before = """    private static void BeforeShown(SessionResultExitStatus __instance)
+    {
+        var reportPanel = AccessTools.Property(typeof(SessionResultExitStatus), "_reportPanel")?.GetValue(__instance) as ReportPanel;
+        if (reportPanel == null)
+            return;
+        try
+        {
+            var menu = reportPanel.GetComponent<KillerProfileMenu>();"""
+assert s.count(old_before) == 1, "Death-screen BeforeShown contract changed"
+s = s.replace(old_before, new_before, 1)
+assert s.count("            ____reportPanel.Close();") == 1, "Death-screen report panel close call changed"
+s = s.replace("            ____reportPanel.Close();", "            reportPanel.Close();", 1)
+
+shown_start = s.index("    private static void Shown(")
+shown_end = s.index("    internal static bool CareerAccount", shown_start)
+shown = s[shown_start:shown_end]
+assert "ReportPanel ____reportPanel" in shown and "ComplementaryButton ____showProfileButton" in shown, "Death-screen field injection signature changed"
+shown = shown.replace(
+    "        ReportPanel ____reportPanel,\n        EFT.Hideout.ComplementaryButton ____showProfileButton\n",
+    "",
+    1,
+)
+shown = shown.replace(
+    "        try\n        {\n",
+    """        try
+        {
+            var reportPanel = AccessTools.Property(typeof(SessionResultExitStatus), "_reportPanel")?.GetValue(__instance) as ReportPanel;
+            var showProfileButton = AccessTools.Property(typeof(SessionResultExitStatus), "_showProfileButton")?.GetValue(__instance) as EFT.Hideout.ComplementaryButton;
+""",
+    1,
+)
+shown = shown.replace("____reportPanel", "reportPanel").replace("____showProfileButton", "showProfileButton")
+s = s[:shown_start] + shown + s[shown_end:]
+
+# The SPT 5 profile screen Show overload has five parameters and its report panel is a property.
+old_profile_lookup = 'm => m.Name == "Show" && m.GetParameters().Length == 4'
+new_profile_lookup = 'm => m.Name == "Show" && m.GetParameters().Length == 5 && m.GetParameters().Any(parameter => parameter.ParameterType == typeof(OtherPlayerProfile)) && m.GetParameters().Any(parameter => parameter.ParameterType == typeof(IEftSession))'
+assert s.count(old_profile_lookup) == 1, "OtherPlayerProfileScreen Show lookup changed"
+s = s.replace(old_profile_lookup, new_profile_lookup, 1)
+
+before_profile_start = s.index("    private static void BeforeProfileShown(")
+before_profile_end = s.index("    private static void ProfileShown(", before_profile_start)
+before_profile = s[before_profile_start:before_profile_end]
+before_profile = before_profile.replace(
+    "private static void BeforeProfileShown(OtherPlayerProfile __0, IEftSession __3, ReportPanel ____reportPanel)",
+    "private static void BeforeProfileShown(OtherPlayerProfile __0, IEftSession __3, OtherPlayerProfileScreen __instance)",
+    1,
+)
+before_profile = before_profile.replace(
+    "        try\n        {\n",
+    """        try
+        {
+            var reportPanel = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_reportPanel")?.GetValue(__instance) as ReportPanel;
+""",
+    1,
+)
+before_profile = before_profile.replace("____reportPanel", "reportPanel")
+s = s[:before_profile_start] + before_profile + s[before_profile_end:]
+
+profile_start = s.index("    private static void ProfileShown(")
+profile_end = s.index("    private static void ReportsInteractionUpdated", profile_start)
+profile = s[profile_start:profile_end]
+profile = profile.replace(
+    "private static void ProfileShown(IEftSession __3, ReportPanel ____reportPanel)",
+    "private static void ProfileShown(IEftSession __3, OtherPlayerProfileScreen __instance)",
+    1,
+)
+profile = profile.replace(
+    "    {\n        if (____reportPanel != null",
+    """    {
+        var reportPanel = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_reportPanel")?.GetValue(__instance) as ReportPanel;
+        if (reportPanel != null""",
+    1,
+)
+profile = profile.replace("____reportPanel", "reportPanel")
+s = s[:profile_start] + profile + s[profile_end:]
+
+lifetime_start = s.index("    private static void LifetimeShown(")
+lifetime_end = s.rfind("\n}")
+lifetime = s[lifetime_start:lifetime_end]
+old_lifetime_signature = """    private static void LifetimeShown(
+        EFT.Counters.CountersCollection ____pmcStats,
+        int ____registrationDate,
+        bool ____selfStats,
+        LocalizedText ____overallLifetimeLabel
+    )"""
+new_lifetime_signature = """    private static void LifetimeShown(OverallStatsPanel __instance)"""
+assert lifetime.count(old_lifetime_signature) == 1, "OverallStatsPanel lifetime hook signature changed"
+lifetime = lifetime.replace(old_lifetime_signature, new_lifetime_signature, 1)
+lifetime = lifetime.replace(
+    "        try\n        {\n",
+    """        try
+        {
+            var pmcStats = AccessTools.Property(typeof(OverallStatsPanel), "_pmcStats")?.GetValue(__instance) as EFT.Counters.CountersCollection;
+            var registrationDate = (int?)AccessTools.Property(typeof(OverallStatsPanel), "_registrationDate")?.GetValue(__instance) ?? 0;
+            var selfStats = (bool?)AccessTools.Property(typeof(OverallStatsPanel), "_selfStats")?.GetValue(__instance) ?? true;
+            var overallLifetimeLabel = AccessTools.Property(typeof(OverallStatsPanel), "_overallLifetimeLabel")?.GetValue(__instance) as LocalizedText;
+            if (overallLifetimeLabel == null)
+                return;
+""",
+    1,
+)
+lifetime = lifetime.replace("____pmcStats", "pmcStats").replace("____registrationDate", "registrationDate").replace("____selfStats", "selfStats").replace("____overallLifetimeLabel", "overallLifetimeLabel")
+s = s[:lifetime_start] + lifetime + s[lifetime_end:]
+death_ui.write_text(s, encoding="utf-8")
+
+
+# ReportPanel's SPT 5 members are properties; the ReportButton entries may expose
+# Button/CanvasGroup as either properties or fields depending on the IL2CPP wrapper.
+killer_menu = root / "HarmonyProfiles/src/PBT.Client/UI/KillerProfileMenu.cs"
+s = killer_menu.read_text(encoding="utf-8-sig")
+for name, member in (
+    ("Reports", "_availableReports"),
+    ("Buttons", "_reportButtons"),
+    ("Dropdown", "_reportDropdownPanel"),
+    ("Trigger", "_reportDropdownButton"),
+    ("Canvas", "_canvasGroup"),
+    ("Open", "_isOpen"),
+):
+    old = f'private static readonly FieldInfo {name} = AccessTools.Field(typeof(ReportPanel), "{member}");'
+    new = f'private static readonly PropertyInfo {name} = AccessTools.Property(typeof(ReportPanel), "{member}");'
+    assert s.count(old) == 1, f"KillerProfileMenu {name} member declaration changed"
+    s = s.replace(old, new, 1)
+s = s.replace("Dropdown?.FieldType", "Dropdown?.PropertyType")
+s = s.replace("Trigger?.FieldType", "Trigger?.PropertyType")
+s = s.replace("Canvas?.FieldType", "Canvas?.PropertyType")
+s = s.replace("Open?.FieldType", "Open?.PropertyType")
+s = s.replace("Reports.FieldType", "Reports.PropertyType")
+read_helpers = """    private static object? ReadMember(object instance, string name)
+    {
+        var type = instance.GetType();
+        return AccessTools.Field(type, name)?.GetValue(instance)
+            ?? AccessTools.Property(type, name)?.GetValue(instance);
+    }
+
+    private static IEnumerable<object> Values(object source)
+    {
+        if (source is IDictionary dictionary)
+        {
+            foreach (DictionaryEntry item in dictionary)
+                if (item.Value != null)
+                    yield return item.Value;
+            yield break;
+        }
+
+        if (source is IEnumerable enumerable)
+        {
+            foreach (var item in enumerable)
+            {
+                if (item == null)
+                    continue;
+                yield return ReadMember(item, "Value") ?? item;
+            }
+            yield break;
+        }
+
+        throw new InvalidCastException("Native report button collection is not enumerable.");
+    }
+
+"""
+check_contract = "    internal static void CheckContract()\n"
+assert s.count(check_contract) == 1, "KillerProfileMenu CheckContract insertion point missing"
+s = s.replace(check_contract, read_helpers + check_contract, 1)
+old_buttons = """        var buttons = (IDictionary)Buttons.GetValue(owner);
+        GameObject? prototype = null;
+        foreach (DictionaryEntry item in buttons)
+        {
+            var type = item.Value.GetType();
+            var button = AccessTools.Field(type, "Button").GetValue(item.Value) as Button;
+            var group = AccessTools.Field(type, "CanvasGroup").GetValue(item.Value) as CanvasGroup;"""
+new_buttons = """        GameObject? prototype = null;
+        foreach (var value in Values(Buttons.GetValue(owner) ?? throw new InvalidOperationException("Native report button collection is null.")))
+        {
+            var button = ReadMember(value, "Button") as Button;
+            var group = ReadMember(value, "CanvasGroup") as CanvasGroup;"""
+assert s.count(old_buttons) == 1, "KillerProfileMenu report button iteration changed"
+s = s.replace(old_buttons, new_buttons, 1)
+killer_menu.write_text(s, encoding="utf-8")
+
+
+# HideoutScreenOverlay and HideoutScreenRear expose these members as properties.
+hideout_gate = root / "HarmonyProfiles/src/PBT.Client/UI/HideoutAccessGate.cs"
+s = hideout_gate.read_text(encoding="utf-8-sig")
+for name, typ, member in (
+    ("Rear", "HideoutScreenOverlay", "_hideoutRear"),
+    ("Owner", "HideoutScreenRear", "_playerOwner"),
+    ("EnterButton", "HideoutScreenOverlay", "_enterHideoutButtonSpawner"),
+    ("EnabledTip", "DefaultUIButton", "_enabledTooltip"),
+    ("DisabledTip", "DefaultUIButton", "_disabledTooltip"),
+):
+    old = f'private static readonly FieldInfo {name} = AccessTools.Field(typeof({typ}), "{member}");'
+    new = f'private static readonly PropertyInfo {name} = AccessTools.Property(typeof({typ}), "{member}");'
+    assert s.count(old) == 1, f"HideoutAccessGate {name} member declaration changed"
+    s = s.replace(old, new, 1)
+old_show = """        var show = AccessTools.Method(
+            typeof(HideoutScreenOverlay),
+            "Show",
+            new[] { typeof(HideoutPlayerOwner), typeof(bool), typeof(IEftSession), typeof(AreaData[]), typeof(HideoutScreenRear) }
+        );"""
+new_show = """        var show = AccessTools.FirstMethod(
+            typeof(HideoutScreenOverlay),
+            method =>
+            {
+                var parameters = method.GetParameters();
+                return method.Name == "Show"
+                    && parameters.Length == 5
+                    && parameters[0].ParameterType == typeof(HideoutPlayerOwner)
+                    && parameters[1].ParameterType == typeof(bool)
+                    && parameters[2].ParameterType == typeof(IEftSession)
+                    && parameters[4].ParameterType == typeof(HideoutScreenRear);
+            }
+        );"""
+assert s.count(old_show) == 1, "HideoutScreenOverlay.Show lookup changed"
+s = s.replace(old_show, new_show, 1)
+s = s.replace("Rear?.FieldType", "Rear?.PropertyType")
+s = s.replace("Owner?.FieldType", "Owner?.PropertyType")
+s = s.replace("EnterButton?.FieldType", "EnterButton?.PropertyType")
+s = s.replace("EnabledTip?.FieldType", "EnabledTip?.PropertyType")
+s = s.replace("DisabledTip?.FieldType", "DisabledTip?.PropertyType")
+hideout_gate.write_text(s, encoding="utf-8")
+
+
+# Do not let an optional Hideout UI contract disable PBT raid/killer capture.
+pbt_plugin = root / "HarmonyProfiles/src/PBT.Client/Plugin.cs"
+s = pbt_plugin.read_text(encoding="utf-8-sig")
+old_gate_install = "            HideoutAccessGate.Install(harmony);"
+new_gate_install = """            try
+            {
+                HideoutAccessGate.Install(harmony);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning("PBT hideout access gate disabled; raid and killer capture remain active. " + ex.Message);
+            }"""
+assert s.count(old_gate_install) == 1, "HideoutAccessGate install call changed"
+s = s.replace(old_gate_install, new_gate_install, 1)
+pbt_plugin.write_text(s, encoding="utf-8")
+
+
+# The 5.0 bot hostility pipeline uses CheckDeadTargetHostilityRule and
+# BotGroupHostility, not the removed BotsGroup.IsPlayerEnemy/AddEnemy methods.
+btr_guard = root / "HarmonyProfiles/src/PBT.Client/Cheaters/BtrGuard.cs"
+btr_guard.write_text("""using EFT;
+using HarmonyLib;
+
+namespace PBT.Client.Cheaters;
+
+// Keeps every bot, cheaters included, from treating the BTR as an enemy.
+// SPT 5.0 evaluates hostility through CheckDeadTargetHostilityRule and
+// BotGroupHostility; the 4.x IsPlayerEnemy/AddEnemy hooks no longer exist.
+internal static class BtrGuard
+{
+    internal static void Install(Harmony harmony)
+    {
+        var botRule = AccessTools.Method(
+            typeof(CheckDeadTargetHostilityRule),
+            nameof(CheckDeadTargetHostilityRule.EvaluateHostility),
+            new[] { typeof(BotGroupInnerHostilityData), typeof(BotHostilityData) }
+        );
+        var addEnemy = AccessTools.Method(typeof(BotGroupHostility), nameof(BotGroupHostility.AddEnemyAction));
+        var isEnemy = AccessTools.Method(typeof(BotsGroup), nameof(BotsGroup.IsEnemy), new[] { typeof(IPlayer) });
+
+        if (botRule == null)
+            throw new MissingMethodException("SPT 5.0 bot hostility rule unavailable.");
+
+        harmony.Patch(botRule, prefix: new HarmonyMethod(typeof(BtrGuard), nameof(BotRule)));
+        if (addEnemy != null)
+            harmony.Patch(addEnemy, prefix: new HarmonyMethod(typeof(BtrGuard), nameof(AddEnemyAction)));
+        if (isEnemy != null)
+            harmony.Patch(isEnemy, prefix: new HarmonyMethod(typeof(BtrGuard), nameof(IsEnemy)));
+    }
+
+    private static bool IsBtr(IPlayer? player)
+    {
+        try
+        {
+            return player?.AIData?.BotOwner?.Profile?.Info?.Settings?.Role == WildSpawnType.shooterBTR;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool IsBtrGroup(object? group)
+    {
+        try
+        {
+            if (group is BotsGroup botsGroup)
+                return botsGroup.InitialBotType == WildSpawnType.shooterBTR;
+            var role = group == null ? null : AccessTools.Property(group.GetType(), "InitialBotType")?.GetValue(group);
+            return role is WildSpawnType spawnType && spawnType == WildSpawnType.shooterBTR;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool IsBtrGroup(BotGroupInnerHostilityData? data) =>
+        data?.InitialBotRole == WildSpawnType.shooterBTR || IsBtrGroup(data?.OwnedGroup);
+
+    private static bool BotRule(
+        BotGroupInnerHostilityData __0,
+        BotHostilityData __1,
+        ref BotHostilityStatus __result
+    )
+    {
+        var target = __1?.Player;
+        if (target == null || target.HealthController?.IsAlive != true)
+            return true;
+        if (!IsBtrGroup(__0) && !IsBtr(target))
+            return true;
+
+        __result = BotHostilityStatus.Neutral;
+        return false;
+    }
+
+    private static bool AddEnemyAction(BotGroupHostility __instance, IPlayer __0) =>
+        __0 == null || (!IsBtrGroup(__instance?.OwnedGroup) && !IsBtr(__0));
+
+    private static bool IsEnemy(BotsGroup __instance, IPlayer player, ref bool __result)
+    {
+        if (!IsBtrGroup(__instance) && !IsBtr(player))
+            return true;
+
+        __result = false;
+        return false;
+    }
+}
+""", encoding="utf-8")
+
+
+# Hideout visit guard: SPT 5 has a five-argument profile Show overload and
+# exposes the hideout button as a property. Keep the optional guard fail-soft.
+hideout_visit = root / "HarmonyProfiles/src/PBT.Client/UI/HideoutVisitGuard.cs"
+s = hideout_visit.read_text(encoding="utf-8-sig")
+s = s.replace(
+    'private static readonly FieldInfo HideoutButton = AccessTools.Field(typeof(OtherPlayerProfileScreen), "_hideoutButton");',
+    'private static readonly PropertyInfo HideoutButton = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_hideoutButton");',
+)
+s = s.replace(
+    'm => m.Name == "Show" && m.GetParameters().Length == 4',
+    'm => m.Name == "Show" && m.GetParameters().Length == 5 && m.GetParameters().Any(parameter => parameter.ParameterType == typeof(OtherPlayerProfile)) && m.GetParameters().Any(parameter => parameter.ParameterType == typeof(IEftSession))',
+)
+s = s.replace("HideoutButton?.FieldType", "HideoutButton?.PropertyType")
+hideout_visit.write_text(s, encoding="utf-8")
