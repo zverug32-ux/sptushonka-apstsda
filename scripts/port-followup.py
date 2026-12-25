@@ -1088,6 +1088,10 @@ for source_file in pbt_client_root.rglob("*.cs"):
     source_text = source_text[:body_start] + body + source_text[body_end:]
     source_file.write_text(source_text, encoding="utf-8")
     print(f"Migrated SPT 5 TruceHostility positional arguments in {source_file}")
+    if source_file.name == "CheaterRoster.cs":
+        print("=== PBT TRUCEHOSTILITY SOURCE (diagnostic) ===")
+        print(source_text[match.start():body_end])
+        print("=== END PBT TRUCEHOSTILITY SOURCE ===")
 
 # Every keyed Newtonsoft lookup must use the indexer in the IL2CPP client.
 # JToken.Value<T>() is an extension over IEnumerable<JToken>; the IL2CPP bridge
