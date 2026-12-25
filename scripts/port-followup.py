@@ -1456,7 +1456,7 @@ for old, new in matching_replacements:
     matching_source = matching_source.replace(old, new, 1)
 
 matching_source, bots_hook_count = re.subn(
-    r"var bots = AccessTools\\.Method\\(typeof\\(LocalGame\\),\\s*[^;]+\\);",
+    r"var bots = AccessTools\.Method\(typeof\(LocalGame\),\s*[^;]+\);",
     'var bots = AccessTools.Method(typeof(LocalGame), "LocalBotsSpawnInitialization");',
     matching_source,
     count=1,
