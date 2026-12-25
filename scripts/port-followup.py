@@ -1322,14 +1322,14 @@ cheater_source = cheater_roster.read_text(encoding="utf-8-sig")
 # SPT 5 is 64-bit. Keep IL2CPP object identity as IntPtr instead of
 # narrowing native pointers through IntPtr.ToInt32(), which overflows.
 cheater_source, truce_groups_type_count = re.subn(
-    r"HashSet<int>(\\s+truceGroups\\b)",
-    r"HashSet<System.IntPtr>\\1",
+    r"HashSet<int>(\s+truceGroups\b)",
+    r"HashSet<System.IntPtr>\1",
     cheater_source,
     count=1,
 )
 if truce_groups_type_count != 1:
     raise RuntimeError(f"Expected one truceGroups HashSet<int>, migrated {truce_groups_type_count}")
-cheater_source, truce_pointer_count = re.subn(r"\\.Pointer\\.ToInt32\\(\\)", ".Pointer", cheater_source)
+cheater_source, truce_pointer_count = re.subn(r"\.Pointer\.ToInt32\(\)", ".Pointer", cheater_source)
 if truce_pointer_count != 3:
     raise RuntimeError(f"Expected three truce group pointer conversions, migrated {truce_pointer_count}")
 
@@ -1556,7 +1556,7 @@ old_rename = r"""    private static void Rename(ref string status)
         if (simulating && !ours && !handedOver)
         {
             handedOver = true;
-            Plugin.Trace($"Matching guard: the game reported \\"{status}\\" during simulated matching, handing the screen over.");
+            Plugin.Trace($"Matching guard: the game reported \"{status}\" during simulated matching, handing the screen over.");
         }
 
         if (onlineWording && status == "Local game starting...")
@@ -1567,7 +1567,7 @@ new_rename = r"""    private static void Rename(ref EFT.UI.Matchmaker.EMatchingS
         if (simulating && !ours && !handedOver)
         {
             handedOver = true;
-            Plugin.Trace($"Matching guard: the game reported stage \\"{stage}\\" during simulated matching, handing the screen over.");
+            Plugin.Trace($"Matching guard: the game reported stage \"{stage}\" during simulated matching, handing the screen over.");
         }
 
         if (onlineWording && stage == EFT.UI.Matchmaker.EMatchingStage.LocalGameStarting)
