@@ -1185,6 +1185,28 @@ new_gate_install = """            try
             }"""
 assert s.count(old_gate_install) == 1, "HideoutAccessGate install call changed"
 s = s.replace(old_gate_install, new_gate_install, 1)
+old_btr_install = "            BtrGuard.Install(harmony);"
+new_btr_install = """            try
+            {
+                BtrGuard.Install(harmony);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning("PBT BTR guard disabled; raid and killer capture remain active. " + ex.Message);
+            }"""
+assert s.count(old_btr_install) == 1, "BtrGuard install call changed"
+s = s.replace(old_btr_install, new_btr_install, 1)
+old_visit_install = "            HideoutVisitGuard.Install(harmony);"
+new_visit_install = """            try
+            {
+                HideoutVisitGuard.Install(harmony);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning("PBT hideout visit guard disabled; raid and killer capture remain active. " + ex.Message);
+            }"""
+assert s.count(old_visit_install) == 1, "HideoutVisitGuard install call changed"
+s = s.replace(old_visit_install, new_visit_install, 1)
 pbt_plugin.write_text(s, encoding="utf-8")
 
 
@@ -1302,6 +1324,15 @@ s = s.replace(
 s = s.replace(
     "HideoutButton?.PropertyType != typeof(DefaultUIButton)",
     "HideoutButton?.PropertyType != typeof(DefaultUiButtonNewStyle)"
+)
+s = s.replace(
+    'var menu = AccessTools.FirstMethod(typeof(MenuScreen), m => m.Name == "Show" && m.GetParameters().Length == 3);',
+    'var menus = AccessTools.GetDeclaredMethods(typeof(MenuScreen)).Where(method => method.Name == "Show" && (method.GetParameters().Length == 1 || method.GetParameters().Length == 5)).ToArray();'
+)
+s = s.replace("            || menu == null", "            || menus.Length == 0")
+s = s.replace(
+    '        harmony.Patch(menu, postfix: new HarmonyMethod(typeof(HideoutVisitGuard), nameof(MenuShown)));',
+    '        foreach (var menu in menus)\\n            harmony.Patch(menu, postfix: new HarmonyMethod(typeof(HideoutVisitGuard), nameof(MenuShown)));'
 )
 profile_start = s.index("    private static void ProfileShown(")
 profile_end = s.index("    private static bool BeforeLoad()", profile_start)
