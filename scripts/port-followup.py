@@ -1369,8 +1369,8 @@ matching_replacements = [
         '__result = BridgeTask(Queue(__instance, settings.LocationId ?? "", () => AwaitTask(create!.Invoke(__instance, __args) as Il2CppSystem.Threading.Tasks.Task), forward: true));',
     ),
     (
-        "var backend = AccessTools.TypeByName(\\"Fika.Core.Main.Utils.FikaBackendUtils\\");\n        var isServer = AccessTools.PropertyGetter(backend, \\"IsServer\\");\n        var isTransit = AccessTools.PropertyGetter(backend, \\"IsTransit\\");",
-        "var backend = FindLoadedType(\\"Fika.Core.Main.Utils.FikaBackendUtils\\");\n        var isServer = backend is null ? null : AccessTools.PropertyGetter(backend, \\"IsServer\\");\n        var isTransit = backend is null ? null : AccessTools.PropertyGetter(backend, \\"IsTransit\\");",
+        'var backend = AccessTools.TypeByName("Fika.Core.Main.Utils.FikaBackendUtils");\n        var isServer = AccessTools.PropertyGetter(backend, "IsServer");\n        var isTransit = AccessTools.PropertyGetter(backend, "IsTransit");',
+        'var backend = FindLoadedType("Fika.Core.Main.Utils.FikaBackendUtils");\n        var isServer = backend is null ? null : AccessTools.PropertyGetter(backend, "IsServer");\n        var isTransit = backend is null ? null : AccessTools.PropertyGetter(backend, "IsTransit");',
     ),
     (
         'var method = AccessTools.TypeByName(name) is { } type ? AccessTools.Method(type, "CreateFikaGame") : null;',
@@ -1381,8 +1381,8 @@ matching_replacements = [
         "Func<Task> start = () => AwaitTask(__originalMethod.Invoke(null, __args) as Il2CppSystem.Threading.Tasks.Task);",
     ),
     (
-        "__result = fikaHost!()\n                ? Queue(app, settings.LocationId ?? \\"\\", start)\n                : FollowHost(app, settings.LocationId ?? \\"\\", start);",
-        "__result = BridgeTask(fikaHost!()\n                ? Queue(app, settings.LocationId ?? \\"\\", start)\n                : FollowHost(app, settings.LocationId ?? \\"\\", start));",
+        '__result = fikaHost!()\n                ? Queue(app, settings.LocationId ?? "", start)\n                : FollowHost(app, settings.LocationId ?? "", start);',
+        '__result = BridgeTask(fikaHost!()\n                ? Queue(app, settings.LocationId ?? "", start)\n                : FollowHost(app, settings.LocationId ?? "", start));',
     ),
 ]
 for old, new in matching_replacements:
