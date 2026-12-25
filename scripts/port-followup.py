@@ -1043,6 +1043,231 @@ for path, old, new in jtoken_migrations:
 # SPT 5 renamed the hostility-evaluation arguments. Use positional Harmony
 # names in both the signature and body; do not inject aliases into expression bodies.
 pbt_client_root = root / "HarmonyProfiles/src/PBT.Client"
+
+# Map indicators must not enumerate JObject.Properties through the IL2CPP
+# Newtonsoft bridge; use the managed System.Text.Json parser.
+replace(
+    "HarmonyProfiles/src/PBT.Client/UI/MapIndicators.cs",
+    """    private static async Task Fetch()
+    {
+        try
+        {
+            var response = JObject.Parse(await RequestHandler.GetJsonAsync("/pbt/world/maps"));
+            if (response["ProtocolVersion"]!.Value<int>() != 1 || response["Maps"] is not JObject maps)
+            {
+                return;
+            }
+
+            var next = new Dictionary<string, Stat>(StringComparer.OrdinalIgnoreCase);
+            foreach (var map in maps.Properties())
+                next[map.Name] = new Stat
+                {
+                    Share = map.Value["Share"]!.Value<double>(),
+                    QueueSeconds = map.Value["QueueSeconds"]!.Value<int>(),
+                    WeeklyBoss = map.Value["WeeklyBoss"]!.Value<bool>(),
+                };
+            stats = next;
+            changed = true;
+        }
+        catch (Exception ex)
+        {
+            Plugin.Report("Map online fetch failed: " + ex.Message);
+        }
+    }""",
+    """    private static async Task Fetch()
+    {
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(
+                await RequestHandler.GetJsonAsync("/pbt/world/maps")
+            );
+            var rootElement = document.RootElement;
+            if (
+                !rootElement.TryGetProperty("ProtocolVersion", out var protocol)
+                || !protocol.TryGetInt32(out var version)
+                || version != 1
+                || !rootElement.TryGetProperty("Maps", out var maps)
+                || maps.ValueKind != System.Text.Json.JsonValueKind.Object
+            )
+                return;
+
+            var next = new Dictionary<string, Stat>(StringComparer.OrdinalIgnoreCase);
+            foreach (var map in maps.EnumerateObject())
+            {
+                var value = map.Value;
+                double share = value.TryGetProperty("Share", out var shareElement)
+                    && shareElement.TryGetDouble(out var shareValue) ? shareValue : 0d;
+                int queueSeconds = value.TryGetProperty("QueueSeconds", out var queueElement)
+                    && queueElement.TryGetInt32(out var queueValue) ? queueValue : 0;
+                bool weeklyBoss = value.TryGetProperty("WeeklyBoss", out var bossElement)
+                    && bossElement.ValueKind == System.Text.Json.JsonValueKind.True;
+                next[map.Name] = new Stat
+                {
+                    Share = share,
+                    QueueSeconds = queueSeconds,
+                    WeeklyBoss = weeklyBoss,
+                };
+            }
+            stats = next;
+            changed = true;
+        }
+        catch (Exception ex)
+        {
+            Plugin.Report("Map online fetch failed: " + ex.Message);
+        }
+    }"""
+)
+
+# Keep the Factory 4 day/night aggregate nullable-safe.
+replace(
+    "HarmonyProfiles/src/PBT.Client/UI/MapIndicators.cs",
+    """    private static bool TryStat(string id, out Stat stat)
+    {
+        if (!id.StartsWith("factory4", StringComparison.OrdinalIgnoreCase))
+            return stats.TryGetValue(id, out stat!);
+        bool day = stats.TryGetValue("factory4_day", out var d),
+            night = stats.TryGetValue("factory4_night", out var n);
+        stat =
+            !day ? n!
+            : !night ? d
+            : new Stat
+            {
+                Share = d.Share + n.Share,
+                QueueSeconds = Math.Min(d.QueueSeconds, n.QueueSeconds),
+                WeeklyBoss = d.WeeklyBoss || n.WeeklyBoss,
+            };
+        return day || night;
+    }""",
+    """    private static bool TryStat(string id, out Stat stat)
+    {
+        if (!id.StartsWith("factory4", StringComparison.OrdinalIgnoreCase))
+            return stats.TryGetValue(id, out stat!);
+
+        var hasDay = stats.TryGetValue("factory4_day", out var day);
+        var hasNight = stats.TryGetValue("factory4_night", out var night);
+        if (!hasDay && !hasNight)
+        {
+            stat = null!;
+            return false;
+        }
+        if (!hasDay)
+        {
+            stat = night!;
+            return true;
+        }
+        if (!hasNight)
+        {
+            stat = day!;
+            return true;
+        }
+
+        stat = new Stat
+        {
+            Share = day!.Share + night!.Share,
+            QueueSeconds = Math.Min(day.QueueSeconds, night.QueueSeconds),
+            WeeklyBoss = day.WeeklyBoss || night.WeeklyBoss,
+        };
+        return true;
+    }"""
+)
+
+# AccessTools.TypeByName scans every loaded assembly and calls GetTypes(),
+# which raises ReflectionTypeLoadException for SPT 5 IL2CPP wrapper assemblies.
+# Resolve optional ORBIT types by exact name in each loaded assembly instead.
+replace(
+    "HarmonyProfiles/src/PBT.Client/Cheaters/OrbitCompat.cs",
+    "internal static class OrbitCompat\n{",
+    """internal static class OrbitCompat
+{
+    private static Type? FindLoadedType(string fullName)
+    {
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            try
+            {
+                var type = assembly.GetType(fullName, false);
+                if (type is not null)
+                    return type;
+            }
+            catch { }
+        }
+        return null;
+    }"""
+)
+replace("HarmonyProfiles/src/PBT.Client/Cheaters/OrbitCompat.cs",
+        'AccessTools.TypeByName("Orbit.Api.OrbitBotControl")',
+        'FindLoadedType("Orbit.Api.OrbitBotControl")')
+replace("HarmonyProfiles/src/PBT.Client/Cheaters/OrbitCompat.cs",
+        'AccessTools.TypeByName("Orbit.Systems.DormancySystem")',
+        'FindLoadedType("Orbit.Systems.DormancySystem")')
+replace("HarmonyProfiles/src/PBT.Client/Cheaters/OrbitCompat.cs",
+        'AccessTools.TypeByName("Orbit.Systems.NativeGhostSystem")',
+        'FindLoadedType("Orbit.Systems.NativeGhostSystem")')
+
+# IL2CPP's Newtonsoft bridge exposes JObject's managed GetEnumerator with an
+# incompatible Il2CppSystem IEnumerator signature. Parse the price response
+# with System.Text.Json instead of enumerating JObject.
+replace(
+    "HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+    """    private static void LoadPrices()
+    {
+        if (prices.Count > 0)
+            return;
+        try
+        {
+            if (JObject.Parse(RequestHandler.PostJson("/pbt/raid/prices", "{}"))["Prices"] is JObject table)
+                foreach (var pair in table)
+                    prices[pair.Key] = (int)Math.Min(int.MaxValue, pair.Value?.Value<double>() ?? 0);
+            Log($"Loaded {prices.Count} loot prices.");
+        }
+        catch (Exception ex)
+        {
+            Plugin.Report("Loot prices unavailable: " + ex.Message);
+        }
+    }""",
+    """    private static void LoadPrices()
+    {
+        if (prices.Count > 0)
+            return;
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(
+                RequestHandler.PostJson("/pbt/raid/prices", "{}")
+            );
+            if (
+                document.RootElement.TryGetProperty("Prices", out var table)
+                && table.ValueKind == System.Text.Json.JsonValueKind.Object
+            )
+            {
+                foreach (var property in table.EnumerateObject())
+                {
+                    if (!property.Value.TryGetDouble(out var value))
+                        continue;
+                    prices[property.Name] = (int)Math.Min(int.MaxValue, Math.Max(0d, value));
+                }
+            }
+            Log($"Loaded {prices.Count} loot prices.");
+        }
+        catch (Exception ex)
+        {
+            Plugin.Report("Loot prices unavailable: " + ex.Message);
+        }
+    }"""
+)
+
+# Avoid Newtonsoft's Formatting overloads: the IL2CPP bridge's generated
+# JToken.ToString(Formatting, Il2CppReferenceArray<JsonConverter>) is absent.
+for source_file in pbt_client_root.rglob("*.cs"):
+    source_text = source_file.read_text(encoding="utf-8-sig")
+    source_text, formatting_count = re.subn(
+        r"\.ToString\(\s*(?:Newtonsoft\.Json\.)?Formatting\.None\s*\)",
+        ".ToString()",
+        source_text,
+    )
+    if formatting_count:
+        source_file.write_text(source_text, encoding="utf-8")
+        print(f"Migrated {formatting_count} Newtonsoft Formatting.None ToString call(s) in {source_file}")
+
 for source_file in pbt_client_root.rglob("*.cs"):
     source_text = source_file.read_text(encoding="utf-8-sig")
     match = re.search(
@@ -1088,6 +1313,58 @@ for source_file in pbt_client_root.rglob("*.cs"):
     source_text = source_text[:body_start] + body + source_text[body_end:]
     source_file.write_text(source_text, encoding="utf-8")
     print(f"Migrated SPT 5 TruceHostility positional arguments in {source_file}")
+# BotHostilityService.EvaluateHostility returns a 16-byte struct. Harmony's
+# IL2CPP trampoline overflows while marshaling it. Hook the first rule instead:
+# CheckDeadTargetHostilityRule returns the 4-byte BotHostilityStatus enum.
+cheater_roster = pbt_client_root / "Cheaters/CheaterRoster.cs"
+cheater_source = cheater_roster.read_text(encoding="utf-8-sig")
+truce_pattern = (
+    r"private static void TruceHostility\(\s*"
+    r"BotGroupInnerHostilityData __0,\s*"
+    r"PlayerHostilityData __1,\s*"
+    r"ref HostilityEvaluationResult __result\s*\)\s*\{.*?\n    \}"
+)
+truce_replacement = """private static bool TruceHostility(
+        BotGroupInnerHostilityData __0,
+        PlayerHostilityData __1,
+        ref BotHostilityStatus __result
+    )
+    {
+        var group = __0?.OwnedGroup?.TryCast<BotsGroup>();
+        var mainPlayer = Singleton<GameWorld>.Instance?.MainPlayer;
+        if (group is not null && IsTruced(group) && mainPlayer is not null && __1?.Player == mainPlayer)
+        {
+            __result = BotHostilityStatus.Neutral;
+            return false;
+        }
+        return true;
+    }"""
+cheater_source, truce_count = re.subn(truce_pattern, truce_replacement, cheater_source, count=1, flags=re.S)
+if truce_count != 1:
+    raise RuntimeError(f"Expected one PBT TruceHostility method, migrated {truce_count}")
+cheater_source, target_count = re.subn(
+    r"typeof\(BotHostilityService\)", "typeof(CheckDeadTargetHostilityRule)", cheater_source, count=1
+)
+if target_count != 1:
+    raise RuntimeError(f"Expected one unsafe BotHostilityService target, migrated {target_count}")
+cheater_source, name_count = re.subn(
+    r"nameof\(BotHostilityService\.EvaluateHostility\)",
+    "nameof(CheckDeadTargetHostilityRule.EvaluateHostility)",
+    cheater_source,
+    count=1,
+)
+if name_count != 1:
+    raise RuntimeError(f"Expected one BotHostilityService method name, migrated {name_count}")
+cheater_source, patch_count = re.subn(
+    r"(harmony\.Patch\(hostility,\s*)postfix:",
+    r"\1prefix:",
+    cheater_source,
+    count=1,
+)
+if patch_count != 1:
+    raise RuntimeError(f"Expected one PBT truce postfix registration, migrated {patch_count}")
+cheater_roster.write_text(cheater_source, encoding="utf-8")
+print("Migrated PBT truce hostility from the unsafe 16-byte service result to the first enum rule.")
 
 # Every keyed Newtonsoft lookup must use the indexer in the IL2CPP client.
 # JToken.Value<T>() is an extension over IEnumerable<JToken>; the IL2CPP bridge
@@ -1117,6 +1394,146 @@ assert not remaining_value_extensions, (
     + ", ".join(remaining_value_extensions)
 )
 
+
+# SPT 5's TarkovApplication.LocalGameCreate returns an IL2CPP Task, not a
+# managed System.Threading.Tasks.Task. Bridge both directions around PBT's
+# managed async matching simulation.
+matching_file = pbt_client_root / "UI/Matching.cs"
+matching_source = matching_file.read_text(encoding="utf-8-sig")
+matching_replacements = [
+    (
+        "create?.ReturnType != typeof(Task)",
+        "create?.ReturnType != typeof(Il2CppSystem.Threading.Tasks.Task)",
+    ),
+    (
+        "method?.ReturnType != typeof(Task)",
+        "method?.ReturnType != typeof(Il2CppSystem.Threading.Tasks.Task)",
+    ),
+    (
+        "private static void AwaitingPlayers(LocalGame __instance, ref Task __result)",
+        "private static void AwaitingPlayers(LocalGame __instance, ref Il2CppSystem.Threading.Tasks.Task __result)",
+    ),
+    (
+        "__result = TrackPlayers(__instance, __result);",
+        "__result = BridgeTask(TrackPlayers(__instance, AwaitTask(__result)));",
+    ),
+    (
+        'Plugin.Report("Awaiting players status unavailable.");',
+        'Plugin.Report("Local bot spawn progress hook unavailable.");',
+    ),
+    (
+        "private static bool Create(TarkovApplication __instance, object[] __args, ref Task __result)",
+        "private static bool Create(TarkovApplication __instance, object[] __args, ref Il2CppSystem.Threading.Tasks.Task __result)",
+    ),
+    (
+        "private static bool FikaCreate(MethodBase __originalMethod, object[] __args, ref Task __result)",
+        "private static bool FikaCreate(MethodBase __originalMethod, object[] __args, ref Il2CppSystem.Threading.Tasks.Task __result)",
+    ),
+    (
+        '__result = Queue(__instance, settings.LocationId ?? "", () => (Task)create!.Invoke(__instance, __args), forward: true);',
+        '__result = BridgeTask(Queue(__instance, settings.LocationId ?? "", () => AwaitTask(create!.Invoke(__instance, __args) as Il2CppSystem.Threading.Tasks.Task), forward: true));',
+    ),
+    (
+        'var backend = AccessTools.TypeByName("Fika.Core.Main.Utils.FikaBackendUtils");\n        var isServer = AccessTools.PropertyGetter(backend, "IsServer");\n        var isTransit = AccessTools.PropertyGetter(backend, "IsTransit");',
+        'var backend = FindLoadedType("Fika.Core.Main.Utils.FikaBackendUtils");\n        var isServer = backend is null ? null : AccessTools.PropertyGetter(backend, "IsServer");\n        var isTransit = backend is null ? null : AccessTools.PropertyGetter(backend, "IsTransit");',
+    ),
+    (
+        'var method = AccessTools.TypeByName(name) is { } type ? AccessTools.Method(type, "CreateFikaGame") : null;',
+        'var method = FindLoadedType(name) is { } type ? AccessTools.Method(type, "CreateFikaGame") : null;',
+    ),
+    (
+        "Func<Task> start = () => (Task)__originalMethod.Invoke(null, __args);",
+        "Func<Task> start = () => AwaitTask(__originalMethod.Invoke(null, __args) as Il2CppSystem.Threading.Tasks.Task);",
+    ),
+    (
+        '__result = fikaHost!()\n                ? Queue(app, settings.LocationId ?? "", start)\n                : FollowHost(app, settings.LocationId ?? "", start);',
+        '__result = BridgeTask(fikaHost!()\n                ? Queue(app, settings.LocationId ?? "", start)\n                : FollowHost(app, settings.LocationId ?? "", start));',
+    ),
+]
+for old, new in matching_replacements:
+    if old not in matching_source:
+        raise RuntimeError(f"Matching SPT 5 task bridge source not found: {old[:100]}")
+    matching_source = matching_source.replace(old, new, 1)
+
+matching_source, bots_hook_count = re.subn(
+    r"var bots = AccessTools\.Method\(typeof\(LocalGame\),\s*[^;]+\);",
+    'var bots = AccessTools.Method(typeof(LocalGame), "LocalBotsSpawnInitialization");',
+    matching_source,
+    count=1,
+)
+if bots_hook_count != 1:
+    raise RuntimeError(f"Expected one SPT 5 LocalGame bot-spawn hook, migrated {bots_hook_count}")
+
+bridge_methods = """    private static Type? FindLoadedType(string fullName)
+    {
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            try
+            {
+                var type = assembly.GetType(fullName, false);
+                if (type is not null)
+                    return type;
+            }
+            catch { }
+        }
+        return null;
+    }
+
+    private static Task AwaitTask(Il2CppSystem.Threading.Tasks.Task task)
+    {
+        var source = new TaskCompletionSource<bool>();
+        if (task is null)
+        {
+            source.SetResult(true);
+            return source.Task;
+        }
+
+        task.ContinueWith((Il2CppSystem.Action<Il2CppSystem.Threading.Tasks.Task>)(completed =>
+        {
+            if (completed.IsFaulted)
+                source.TrySetException(new Exception(completed.Exception?.Message ?? "SPT local game creation failed."));
+            else if (completed.IsCanceled)
+                source.TrySetException(new Exception("SPT local game creation was cancelled."));
+            else
+                source.TrySetResult(true);
+        }));
+        return source.Task;
+    }
+
+    private static Il2CppSystem.Threading.Tasks.Task BridgeTask(Task task)
+    {
+        var source = new Il2CppSystem.Threading.Tasks.TaskCompletionSource<bool>();
+        var context = System.Threading.SynchronizationContext.Current;
+        task.ContinueWith(completed =>
+        {
+            void Complete()
+            {
+                if (completed.IsFaulted)
+                    source.TrySetException(new Il2CppSystem.Exception(completed.Exception?.GetBaseException().Message ?? "PBT matching failed."));
+                else if (completed.IsCanceled)
+                    source.TrySetException(new Il2CppSystem.Exception("PBT matching was cancelled."));
+                else
+                    source.TrySetResult(true);
+            }
+
+            if (context is null)
+                Complete();
+            else
+                context.Post(_ => Complete(), null);
+        });
+        return source.Task;
+    }
+
+"""
+if "private static bool Create(TarkovApplication __instance" not in matching_source:
+    raise RuntimeError("Matching.Create insertion point missing")
+matching_source = matching_source.replace(
+    "    private static bool Create(TarkovApplication __instance",
+    bridge_methods + "    private static bool Create(TarkovApplication __instance",
+    1,
+)
+matching_file.write_text(matching_source, encoding="utf-8")
+print("Migrated PBT matching hooks to the SPT 5 IL2CPP Task contract.")
 
 # SPT 5.0 IL2CPP contract fixes verified against the pinned GameLibs metadata.
 # EFT's Assembly-CSharp references Newtonsoft.Json 13.0.0.0. Do not compile
