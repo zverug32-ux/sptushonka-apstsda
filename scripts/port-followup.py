@@ -1332,7 +1332,7 @@ s = s.replace(
 s = s.replace("            || menu == null", "            || menus.Length == 0")
 s = s.replace(
     '        harmony.Patch(menu, postfix: new HarmonyMethod(typeof(HideoutVisitGuard), nameof(MenuShown)));',
-    '        foreach (var menu in menus)\\n            harmony.Patch(menu, postfix: new HarmonyMethod(typeof(HideoutVisitGuard), nameof(MenuShown)));'
+    '        foreach (var menu in menus)\n            harmony.Patch(menu, postfix: new HarmonyMethod(typeof(HideoutVisitGuard), nameof(MenuShown)));'
 )
 profile_start = s.index("    private static void ProfileShown(")
 profile_end = s.index("    private static bool BeforeLoad()", profile_start)
