@@ -745,7 +745,7 @@ replace(
 )
 replace(
     "BotPlacementSystem/Client/Plugin.cs",
-    "        LogSource = Logger;",
+    "LogSource = Logger;",
     """        LogSource = Logger;
         var eftAssembly = typeof(Player).Assembly;
         var expectedNewtonsoft = eftAssembly.GetReferencedAssemblies()
