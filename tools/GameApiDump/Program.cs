@@ -37,30 +37,41 @@ foreach (var file in files)
         }
         if (Path.GetFileName(file).Equals("Newtonsoft.Json.dll", StringComparison.OrdinalIgnoreCase))
             Console.WriteLine("ASSEMBLY Newtonsoft.Json " + md.GetAssemblyDefinition().Version + " [" + file + "]");
+        var diagnosticTypes = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "SessionResultExitStatus",
+            "HideoutScreenOverlay",
+            "HideoutScreenRear",
+            "HideoutPlayerOwner",
+            "BotHostilityService",
+            "HostilityEvaluationResult",
+            "DefaultUIButton"
+        };
         foreach (var h in md.TypeDefinitions)
         {
             var t = md.GetTypeDefinition(h);
             var name = md.GetString(t.Name);
+            bool diagnosticType = diagnosticTypes.Contains(name);
             var parent = t.GetDeclaringType();
             var parentName = parent.IsNil ? "" : md.GetString(md.GetTypeDefinition(parent).Name);
             var ns = md.GetString(t.Namespace);
             bool pbtApi = ns == "EFT" && name is "Player" or "GameWorld" or "ClientBackendSession";
-            if (!(name is "BotBossSpawn" or "BotSpawner" or "NonWavesSpawnScenario" or "Effects" or "EffectsCommutator" or "AbstractGame" or "GameTimer" or "BaseLocalGame`1" or "BotSpawnBossAndGroupParams" or "BotsGroup" or "IBotCreator" or "ICameraManager" or "BotCreationData" or "BotSpawnParams" or "BotOwner" or "UnparsedData" || parentName is "BotBossSpawn" or "BotSpawner" || pbtApi)) continue;
+            if (!(diagnosticType || name is "BotBossSpawn" or "BotSpawner" or "NonWavesSpawnScenario" or "Effects" or "EffectsCommutator" or "AbstractGame" or "GameTimer" or "BaseLocalGame`1" or "BotSpawnBossAndGroupParams" or "BotsGroup" or "IBotCreator" or "ICameraManager" or "BotCreationData" or "BotSpawnParams" or "BotOwner" or "UnparsedData" || parentName is "BotBossSpawn" or "BotSpawner" || pbtApi)) continue;
             Console.WriteLine($"API {Path.GetFileName(file)}: {md.GetString(t.Namespace)}.{parentName}{(parentName.Length > 0 ? "+" : "")}{name}");
             foreach (var f in t.GetFields())
             {
                 var fieldName = md.GetString(md.GetFieldDefinition(f).Name);
-                if (name == "Player" && !fieldName.Contains("Aggressor", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!diagnosticType && name == "Player" && !fieldName.Contains("Aggressor", StringComparison.OrdinalIgnoreCase)) continue;
                 Console.WriteLine("  F " + fieldName);
             }
             foreach (var mh in t.GetMethods())
             {
                 var m = md.GetMethodDefinition(mh);
                 var mn = md.GetString(m.Name);
-                if (name == "Player" && mn != "OnBeenKilledByAggressor") continue;
-                if (name == "GameWorld" && mn is not ("OnGameStarted" or "RegisterPlayer" or "UnregisterPlayer" or "Dispose")) continue;
-                if (name == "ClientBackendSession" && mn != "GetOtherPlayerProfile") continue;
-                if (mn.StartsWith("get_") && (name is "BotOwner" or "BotCreationData")) continue;
+                if (!diagnosticType && name == "Player" && mn != "OnBeenKilledByAggressor") continue;
+                if (!diagnosticType && name == "GameWorld" && mn is not ("OnGameStarted" or "RegisterPlayer" or "UnregisterPlayer" or "Dispose")) continue;
+                if (!diagnosticType && name == "ClientBackendSession" && mn != "GetOtherPlayerProfile") continue;
+                if (!diagnosticType && mn.StartsWith("get_") && (name is "BotOwner" or "BotCreationData")) continue;
                 try
                 {
                     var sig = m.DecodeSignature(new SignatureNames(), null);
