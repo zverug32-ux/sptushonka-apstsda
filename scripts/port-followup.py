@@ -1150,15 +1150,9 @@ s = pbt_plugin.read_text(encoding="utf-8-sig")
 
 # Avoid AccessTools.TypeByName for an optional Fika type: it scans every loaded
 # assembly and emits ReflectionTypeLoadException for SPT 5 IL2CPP converter wrappers.
-fika_pattern = r'(?m)^[ \t]*fikaPlayer\s*=\s*AccessTools\.TypeByName\("Fika\.Core\.Main\.Players\.FikaPlayer"\);\s*if\s*\(fikaPlayer\s+is\s+not\s+null\s*&&\s*AccessTools\.Field\(fikaPlayer,\s*"IsObservedAI"\)\?\.FieldType\s*==\s*typeof\(bool\)\)\s*observedAi\s*=\s*AccessTools\.FieldRefAccess<bool>\(fikaPlayer,\s*"IsObservedAI"\);'
-fika_replacement = """            if (BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue("com.fika.core", out var fikaInfo))
-            {
-                var fikaAssembly = fikaInfo.Instance?.GetType().Assembly;
-                fikaPlayer = fikaAssembly?.GetType("Fika.Core.Main.Players.FikaPlayer");
-                if (fikaPlayer is not null && AccessTools.Field(fikaPlayer, "IsObservedAI")?.FieldType == typeof(bool))
-                    observedAi = AccessTools.FieldRefAccess<bool>(fikaPlayer, "IsObservedAI");
-            }"""
-s, fika_count = re.subn(fika_pattern, fika_replacement, s)
+fika_lookup_pattern = r'(?m)^([ \t]*)fikaPlayer\s*=\s*AccessTools\.TypeByName\("Fika\.Core\.Main\.Players\.FikaPlayer"\);'
+fika_lookup_replacement = r'\1if (BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue("com.fika.core", out var fikaInfo))\n\1    fikaPlayer = fikaInfo.Instance?.GetType().Assembly.GetType("Fika.Core.Main.Players.FikaPlayer");'
+s, fika_count = re.subn(fika_lookup_pattern, fika_lookup_replacement, s)
 if fika_count == 0 and 'AccessTools.TypeByName("Fika.Core.Main.Players.FikaPlayer")' in s:
     raise RuntimeError("Could not migrate PBT Fika type lookup")
 if fika_count > 1:
