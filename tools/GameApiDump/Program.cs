@@ -93,21 +93,6 @@ foreach (var file in files)
             var parentName = parent.IsNil ? "" : md.GetString(md.GetTypeDefinition(parent).Name);
             var ns = md.GetString(t.Namespace);
             bool pbtApi = ns == "EFT" && name is "Player" or "GameWorld" or "ClientBackendSession";
-            foreach (var globalMethodHandle in t.GetMethods())
-            {
-                var globalMethod = md.GetMethodDefinition(globalMethodHandle);
-                var globalName = md.GetString(globalMethod.Name);
-                if (globalName != "vmethod_1") continue;
-                try
-                {
-                    var globalSignature = globalMethod.DecodeSignature(new SignatureNames(), null);
-                    Console.WriteLine($"GLOBAL API {ns}.{name}::{globalName} returns {globalSignature.ReturnType}({string.Join(", ", globalSignature.ParameterTypes)})");
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"GLOBAL API {ns}.{name}::{globalName} signature error: {ex.Message}");
-                }
-            }
             if (!(diagnosticType || name is "BotBossSpawn" or "BotSpawner" or "NonWavesSpawnScenario" or "Effects" or "EffectsCommutator" or "AbstractGame" or "GameTimer" or "BaseLocalGame`1" or "BotSpawnBossAndGroupParams" or "BotsGroup" or "IBotCreator" or "ICameraManager" or "BotCreationData" or "BotSpawnParams" or "BotOwner" or "UnparsedData" || parentName is "BotBossSpawn" or "BotSpawner" || pbtApi)) continue;
             Console.WriteLine($"API {Path.GetFileName(file)}: {md.GetString(t.Namespace)}.{parentName}{(parentName.Length > 0 ? "+" : "")}{name}");
             foreach (var f in t.GetFields())
