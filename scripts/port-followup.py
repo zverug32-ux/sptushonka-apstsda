@@ -1156,6 +1156,12 @@ for source_file in pbt_client_root.rglob("*.cs"):
     if source_file.name == "CheaterRoster.cs":
         print("=== PBT TRUCEHOSTILITY SOURCE (diagnostic) ===")
         print(source_text[match.start():body_end])
+        print("=== PBT HOSTILITY PATCH REGISTRATION (diagnostic) ===")
+        source_lines = source_text.splitlines()
+        for index, line in enumerate(source_lines):
+            if "BotHostilityService" in line:
+                print("\\n".join(source_lines[max(0, index - 4):min(len(source_lines), index + 5)]))
+        print("=== END PBT HOSTILITY PATCH REGISTRATION ===")
         print("=== END PBT TRUCEHOSTILITY SOURCE ===")
 
 # Every keyed Newtonsoft lookup must use the indexer in the IL2CPP client.
