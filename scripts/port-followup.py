@@ -1297,7 +1297,7 @@ s = s.replace(
 s = s.replace("HideoutButton?.FieldType", "HideoutButton?.PropertyType")
 s = s.replace(
     "private static DefaultUIButton? disabled;",
-    "private static object? disabled;\\n    private static bool disabledInteractive;\\n    private static string disabledTooltip = string.Empty;"
+    "private static object? disabled;\n    private static bool disabledInteractive;\n    private static string disabledTooltip = string.Empty;"
 )
 s = s.replace(
     "HideoutButton?.PropertyType != typeof(DefaultUIButton)",
