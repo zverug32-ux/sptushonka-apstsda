@@ -1150,27 +1150,19 @@ s = pbt_plugin.read_text(encoding="utf-8-sig")
 
 # Avoid AccessTools.TypeByName for an optional Fika type: it scans every loaded
 # assembly and emits ReflectionTypeLoadException for SPT 5 IL2CPP converter wrappers.
-old_fika_lookup = """            fikaPlayer = AccessTools.TypeByName("Fika.Core.Main.Players.FikaPlayer");
-            if (fikaPlayer is not null && AccessTools.Field(fikaPlayer, "IsObservedAI")?.FieldType == typeof(bool))
-                observedAi = AccessTools.FieldRefAccess<bool>(fikaPlayer, "IsObservedAI");"""
-new_fika_lookup = """            if (BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue("com.fika.core", out var fikaInfo))
+fika_pattern = r'(?m)^[ \t]*fikaPlayer\s*=\s*AccessTools\.TypeByName\("Fika\.Core\.Main\.Players\.FikaPlayer"\);\s*if\s*\(fikaPlayer\s+is\s+not\s+null\s*&&\s*AccessTools\.Field\(fikaPlayer,\s*"IsObservedAI"\)\?\.FieldType\s*==\s*typeof\(bool\)\)\s*observedAi\s*=\s*AccessTools\.FieldRefAccess<bool>\(fikaPlayer,\s*"IsObservedAI"\);'
+fika_replacement = """            if (BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue("com.fika.core", out var fikaInfo))
             {
                 var fikaAssembly = fikaInfo.Instance?.GetType().Assembly;
                 fikaPlayer = fikaAssembly?.GetType("Fika.Core.Main.Players.FikaPlayer");
                 if (fikaPlayer is not null && AccessTools.Field(fikaPlayer, "IsObservedAI")?.FieldType == typeof(bool))
                     observedAi = AccessTools.FieldRefAccess<bool>(fikaPlayer, "IsObservedAI");
             }"""
-assert s.count(old_fika_lookup) == 1, "Unexpected PBT Fika type lookup"
-s = s.replace(old_fika_lookup, new_fika_lookup, 1)
-new_fika_lookup = """            if (BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue("com.fika.core", out var fikaInfo))
-            {
-                var fikaAssembly = fikaInfo.Instance?.GetType().Assembly;
-                fikaPlayer = fikaAssembly?.GetType("Fika.Core.Main.Players.FikaPlayer");
-                if (fikaPlayer is not null && AccessTools.Field(fikaPlayer, "IsObservedAI")?.FieldType == typeof(bool))
-                    observedAi = AccessTools.FieldRefAccess<bool>(fikaPlayer, "IsObservedAI");
-            }"""
-assert s.count(old_fika_lookup) == 1, "Unexpected PBT Fika type lookup"
-s = s.replace(old_fika_lookup, new_fika_lookup, 1)
+s, fika_count = re.subn(fika_pattern, fika_replacement, s)
+if fika_count == 0 and 'AccessTools.TypeByName("Fika.Core.Main.Players.FikaPlayer")' in s:
+    raise RuntimeError("Could not migrate PBT Fika type lookup")
+if fika_count > 1:
+    raise RuntimeError(f"Expected one PBT Fika type lookup, migrated {fika_count}")
 
 view_lookup = """            var view = AccessTools.Method(
                 typeof(ClientBackendSession),
