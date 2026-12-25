@@ -1,5 +1,6 @@
 """SPT 5.0 follow-up migrations after the pinned overlay."""
 from pathlib import Path
+import os
 import re
 
 root = Path("upstream")
@@ -21,33 +22,38 @@ p.write_text(s, encoding="utf-8")
 replace("BotPlacementSystem/Server/Controllers/MapSpawns.cs",
         "vanillaAdjustments.RemoveCustomPmcWaves();", "")
 
-# Identical game template IDs in the official 4.1 and 5.0 ItemTpl definitions.
-mapping = {
-    "MACHINEGUN_KALASHNIKOV_PKTM_762X54R_MODERNIZED_TANK_MACHINE_GUN": "STATIONARYWEAPON_KALASHNIKOV_PKTM_762X54R_MODERNIZED_TANK_MACHINE_GUN",
-    "REVOLVER_MTS25512_12GA_SHOTGUN": "REVOLVERSHOTGUN_MTS25512_12GA_SHOTGUN",
-    "REVOLVER_MILKOR_M32A1_MSGL_40MM_GRENADE_LAUNCHER": "REVOLVERLAUNCHER_MILKOR_M32A1_MSGL_40MM_GRENADE_LAUNCHER",
-    "KNIFE_SUPERFORS_DB_2020_DEAD_BLOW_HAMMER": "TWOHANDEDMELEE_SUPERFORS_DB_2020_DEAD_BLOW_HAMMER",
-    "KNIFE_INFECTIOUS_STRIKE": "ONEHANDEDSHORTMELEE_INFECTIOUS_STRIKE",
-    "KNIFE_CHAINED_LABRYS": "TWOHANDEDMELEE_CHAINED_LABRYS",
-    "MACHINEGUN_NSV_UTYOS_127X108_HEAVY_MACHINE_GUN": "STATIONARYWEAPON_NSV_UTYOS_127X108_HEAVY_MACHINE_GUN",
-    "MACHINEGUN_AGS30_30X29MM_AUTOMATIC_GRENADE_LAUNCHER": "STATIONARYWEAPON_AGS30_30X29MM_AUTOMATIC_GRENADE_LAUNCHER",
-    "ASSAULTCARBINE_AS_VAL_9X39_SPECIAL_ASSAULT_RIFLE": "ASSAULTRIFLE_AS_VAL_9X39_SPECIAL_ASSAULT_RIFLE",
-    "HEADWEAR_JACKOLANTERN_TACTICAL_PUMPKIN_HELMET": "HELMET_JACKOLANTERN_TACTICAL_PUMPKIN",
-    "HEADWEAR_MASKA1SCH_BULLETPROOF_HELMET_CHRISTMAS_EDITION": "HELMET_MASKA1SCH_BULLETPROOF_HELMET_CHRISTMAS_EDITION",
-    "ARMOREDEQUIPMENT_MASKA1SCH_FACE_SHIELD_KILLA_EDITION": "FACESHIELDS_MASKA1SCH_FACE_SHIELD_KILLA_EDITION",
-    "SMG_SOYUZTM_STM9_GEN2_9X19_CARBINE": "ASSAULTCARBINE_SOYUZTM_STM9_GEN2_9X19_CARBINE",
-}
-counts = {key: 0 for key in mapping}
-for p in (root / "ProgressiveBotSystem").rglob("*.cs"):
-    s = p.read_text(encoding="utf-8-sig")
-    original = s
-    for old, new in mapping.items():
-        s, n = re.subn(r"\b" + old + r"\b", new, s)
-        counts[old] += n
-    if s != original:
-        p.write_text(s, encoding="utf-8")
-assert all(counts.values()), counts
-print("APBS migrated constants:", counts)
+# The 5.0x-dev APBS branch already targets SPT 5.0 and carries its
+# migrated item constants. The release branch needs the explicit 4.1->5.0
+# ItemTpl mapping below; keep both source paths deterministic.
+if os.environ.get("APBS_UPSTREAM_PREPORTED") != "1":
+    mapping = {
+        "MACHINEGUN_KALASHNIKOV_PKTM_762X54R_MODERNIZED_TANK_MACHINE_GUN": "STATIONARYWEAPON_KALASHNIKOV_PKTM_762X54R_MODERNIZED_TANK_MACHINE_GUN",
+        "REVOLVER_MTS25512_12GA_SHOTGUN": "REVOLVERSHOTGUN_MTS25512_12GA_SHOTGUN",
+        "REVOLVER_MILKOR_M32A1_MSGL_40MM_GRENADE_LAUNCHER": "REVOLVERLAUNCHER_MILKOR_M32A1_MSGL_40MM_GRENADE_LAUNCHER",
+        "KNIFE_SUPERFORS_DB_2020_DEAD_BLOW_HAMMER": "TWOHANDEDMELEE_SUPERFORS_DB_2020_DEAD_BLOW_HAMMER",
+        "KNIFE_INFECTIOUS_STRIKE": "ONEHANDEDSHORTMELEE_INFECTIOUS_STRIKE",
+        "KNIFE_CHAINED_LABRYS": "TWOHANDEDMELEE_CHAINED_LABRYS",
+        "MACHINEGUN_NSV_UTYOS_127X108_HEAVY_MACHINE_GUN": "STATIONARYWEAPON_NSV_UTYOS_127X108_HEAVY_MACHINE_GUN",
+        "MACHINEGUN_AGS30_30X29MM_AUTOMATIC_GRENADE_LAUNCHER": "STATIONARYWEAPON_AGS30_30X29MM_AUTOMATIC_GRENADE_LAUNCHER",
+        "ASSAULTCARBINE_AS_VAL_9X39_SPECIAL_ASSAULT_RIFLE": "ASSAULTRIFLE_AS_VAL_9X39_SPECIAL_ASSAULT_RIFLE",
+        "HEADWEAR_JACKOLANTERN_TACTICAL_PUMPKIN_HELMET": "HELMET_JACKOLANTERN_TACTICAL_PUMPKIN",
+        "HEADWEAR_MASKA1SCH_BULLETPROOF_HELMET_CHRISTMAS_EDITION": "HELMET_MASKA1SCH_BULLETPROOF_HELMET_CHRISTMAS_EDITION",
+        "ARMOREDEQUIPMENT_MASKA1SCH_FACE_SHIELD_KILLA_EDITION": "FACESHIELDS_MASKA1SCH_FACE_SHIELD_KILLA_EDITION",
+        "SMG_SOYUZTM_STM9_GEN2_9X19_CARBINE": "ASSAULTCARBINE_SOYUZTM_STM9_GEN2_9X19_CARBINE",
+    }
+    counts = {key: 0 for key in mapping}
+    for p in (root / "ProgressiveBotSystem").rglob("*.cs"):
+        text = p.read_text(encoding="utf-8-sig")
+        original = text
+        for old, new in mapping.items():
+            text, n = re.subn(r"\\b" + old + r"\\b", new, text)
+            counts[old] += n
+        if text != original:
+            p.write_text(text, encoding="utf-8")
+    assert all(counts.values()), counts
+    print("APBS migrated constants:", counts)
+else:
+    print("APBS source is already on the SPT 5.0x-dev branch; skipping 4.1 ItemTpl migration.")
 
 # The SPT IL2CPP analyzer flagged the managed generic type test.
 replace("HarmonyProfiles/src/PBT.Client/UI/Connection.cs",
@@ -117,6 +123,47 @@ assert n == 1
 s = s.replace("JsonConvert.DeserializeObject<Dictionary<string, Dictionary<string, CustomizedObject>>>(payload)", "JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, CustomizedObject>>>(payload, JsonOptions)")
 assert "JsonConvert." not in s
 p.write_text(s, encoding="utf-8")
+
+# MenuLoadPatch previously enumerated every EFT type through PatchConstants.EftTypes.
+# Some SPT 5 IL2CPP converter wrappers throw TypeLoadException during that scan.
+# Retain the loadable types and resolve the RequestBuilds target without aborting
+# the entire APBS plugin if unrelated converter wrappers cannot be materialized.
+menu_load = root / "BotPlacementSystem/Client/Patches/MenuLoadPatch.cs"
+s = menu_load.read_text(encoding="utf-8-sig")
+old_target = """        Type type = PatchConstants.EftTypes.Single(
+            t => !t.IsAbstract &&
+                 typeof(ClientBackendSession).IsAssignableFrom(t) &&
+                 t.GetMethod("RequestBuilds") != null);
+        return AccessTools.Method(type, "RequestBuilds");"""
+new_target = """        Type[] eftTypes;
+        try
+        {
+            eftTypes = typeof(ClientBackendSession).Assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException ex)
+        {
+            eftTypes = ex.Types.OfType<Type>().ToArray();
+        }
+        catch (Exception ex)
+        {
+            Plugin.LogSource.LogWarning("APBS MenuLoadPatch skipped: could not enumerate loadable EFT types. " + ex.Message);
+            return null!;
+        }
+
+        var type = eftTypes.FirstOrDefault(t =>
+            !t.IsAbstract &&
+            typeof(ClientBackendSession).IsAssignableFrom(t) &&
+            t.GetMethod("RequestBuilds") != null);
+        if (type is null)
+        {
+            Plugin.LogSource.LogWarning("APBS MenuLoadPatch skipped: no ClientBackendSession RequestBuilds target found.");
+            return null!;
+        }
+
+        return AccessTools.Method(type, "RequestBuilds");"""
+assert s.count(old_target) == 1, "Unexpected APBS MenuLoadPatch target lookup"
+s = s.replace(old_target, new_target, 1)
+menu_load.write_text(s, encoding="utf-8")
 
 (root / "BotPlacementSystem/Client/Utils/ManagedTaskExtensions.cs").write_text("""
 using System;
@@ -216,17 +263,23 @@ assert n == 1
 assert "____" not in s
 p.write_text(s, encoding="utf-8")
 
-# SPT 5.0 BotLevelGenerator.GenerateBotLevel takes only (details, bot).
-# Stock SPT uses the full supported level range, not the old bot template range.
-# APBS continues applying its own tier/delta settings and map overrides.
-level_patch = "ProgressiveBotSystem/Patches/GenerateBotLevel.cs"
-p = root / level_patch
-s = p.read_text(encoding="utf-8-sig")
-s, n = re.subn(r"\s*MinMax<int> levelDetails,", "", s, count=1)
-assert n == 1, "Expected legacy levelDetails patch parameter"
-s = s.replace("_populationHelper.GenerateLevel(botGenerationDetails, levelDetails, expTable.Length)", "_populationHelper.GenerateLevel(botGenerationDetails, new MinMax<int>(1, expTable.Length), expTable.Length)")
-assert "levelDetails" not in s
-p.write_text(s, encoding="utf-8")
+# The 4.1 release needs its legacy method parameter removed. The native
+# 5.0x-dev branch already has the three-parameter Prefix and creates the full
+# MinMax range inside the method.
+if os.environ.get("APBS_UPSTREAM_PREPORTED") != "1":
+    level_patch = "ProgressiveBotSystem/Patches/GenerateBotLevel.cs"
+    p = root / level_patch
+    s = p.read_text(encoding="utf-8-sig")
+    s, n = re.subn(r"\s*MinMax<int> levelDetails,", "", s, count=1)
+    assert n == 1, "Expected legacy levelDetails patch parameter"
+    s = s.replace("_populationHelper.GenerateLevel(botGenerationDetails, levelDetails, expTable.Length)", "_populationHelper.GenerateLevel(botGenerationDetails, new MinMax<int>(1, expTable.Length), expTable.Length)")
+    assert "levelDetails" not in s
+    p.write_text(s, encoding="utf-8")
+else:
+    level_patch = root / "ProgressiveBotSystem/Patches/GenerateBotLevel.cs"
+    level_source = level_patch.read_text(encoding="utf-8-sig")
+    assert "Prefix(ref RandomisedBotLevelResult __result, BotGenerationDetails botGenerationDetails, BotBase bot)" in level_source
+    assert "new MinMax<int>(1, expTable.Length)" in level_source
 
 # Ensure the existing game-version override really assigns the Harmony result.
 replace("ProgressiveBotSystem/Patches/SetRandomisedGameVersionAndCategory.cs",
@@ -272,6 +325,46 @@ assert n == 44, f"Unexpected APBS manifest count: {n}"
 manifest.write_text(source, encoding="utf-8")
 print(f"Recomputed {n} APBS data integrity hashes")
 
+# The native 5.0x-dev project references a developer-local DataValidation DLL
+# that is not part of this source checkout. The manifest has just been
+# regenerated above, so remove only that redundant pre-build target.
+if os.environ.get("APBS_UPSTREAM_PREPORTED") == "1":
+    project = root / "ProgressiveBotSystem/acidphantasm-progressivebotsystem.csproj"
+    project_text = project.read_text(encoding="utf-8-sig")
+    project_text, n = re.subn(
+        r'\s*<Target Name="GenerateJsonHashes".*?</Target>\s*',
+        "\n",
+        project_text,
+        count=1,
+        flags=re.S
+    )
+    assert n == 1, "Expected native APBS DataValidation pre-build target"
+    project.write_text(project_text, encoding="utf-8")
+
+    # The upstream release archive target hard-codes a Windows 7-Zip path.
+    # This workflow creates its own cross-platform combined ZIP after all builds.
+    project_text = project.read_text(encoding="utf-8-sig")
+    project_text, n = re.subn(
+        r'\s*<Target Name="PostBuild" AfterTargets="PostBuildEvent".*?</Target>\s*',
+        "\n",
+        project_text,
+        count=1,
+        flags=re.S
+    )
+    assert n == 1, "Expected native APBS Windows-only post-build packaging target"
+    project.write_text(project_text, encoding="utf-8")
+
+
+
+
+# APBS 5.0x-dev advertises ModMetadata version 3.0.0. PBT's reflected
+# career/gear adapters are separately validated against that API below, so its
+# loader dependency must admit 3.0.x rather than rejecting the mod before load.
+replace(
+    "HarmonyProfiles/src/PBT.Server/ModMetadata.cs",
+    'new(">=2.5.0 <3.0.0")',
+    'new(">=2.5.0 <3.1.0")'
+)
 
 # The SPT 5.0 APBS port removes the obsolete template-bound parameter from
 # GenerateBotLevel.Prefix and supplies the full range internally. Teach PBT's
@@ -335,6 +428,50 @@ s = s.replace(old, "                var type = ResolveNamePool(bots, side);", 1)
 pbt_store.write_text(s, encoding="utf-8")
 
 
+
+# PBT profile-gear generation must resolve SPT 5.0 PMC template aliases too.
+pbt_gear = root / "HarmonyProfiles/src/PBT.Server/Apbs/CareerGear.cs"
+s = pbt_gear.read_text(encoding="utf-8-sig")
+old_gear_lookup = """    private JsonObject GenerateIsolatedEquipment(Career career, MongoId session, int extraTiers = 0, bool cheaterLook = true)
+    {
+        if (gearFactory is null || !bots.Types.TryGetValue(career.Side.ToLowerInvariant(), out var source))
+        {
+            throw new InvalidOperationException("APBS PMC equipment services are unavailable.");
+        }"""
+new_gear_lookup = """    internal static BotType? ResolvePmcTemplate(Dictionary<string, BotType?> botTypes, string side)
+    {
+        string normalized = side.ToLowerInvariant();
+        string[] keys = normalized switch
+        {
+            "usec" => ["pmcusec", "usec"],
+            "bear" => ["pmcbear", "bear"],
+            _ => throw new ArgumentOutOfRangeException(nameof(side), side, "Expected Usec or Bear.")
+        };
+
+        foreach (var key in keys)
+        {
+            var match = botTypes.FirstOrDefault(entry =>
+                string.Equals(entry.Key, key, StringComparison.OrdinalIgnoreCase));
+            if (match.Value is not null)
+                return match.Value;
+        }
+
+        return null;
+    }
+
+    private JsonObject GenerateIsolatedEquipment(Career career, MongoId session, int extraTiers = 0, bool cheaterLook = true)
+    {
+        if (gearFactory is null)
+            throw new InvalidOperationException("APBS gear factory is unavailable.");
+
+        var source = ResolvePmcTemplate(bots.Types, career.Side);
+        if (source is null)
+            throw new InvalidOperationException(
+                $"SPT PMC template for {career.Side} is unavailable. Tried pmc{career.Side.ToLowerInvariant()} and legacy {career.Side.ToLowerInvariant()}."
+            );"""
+assert s.count(old_gear_lookup) == 1, "Unexpected PBT gear lookup source block"
+s = s.replace(old_gear_lookup, new_gear_lookup, 1)
+pbt_gear.write_text(s, encoding="utf-8")
 
 # Bot Callsigns 3.0.0 still looked up the pre-5.0 "usec"/"bear" aliases.
 # SPT 5.0 stores those templates as "pmcusec"/"pmcbear". Resolve current keys
@@ -514,8 +651,8 @@ pbt_client.write_text(s, encoding="utf-8")
 
 pbt_project = root / "HarmonyProfiles/src/PBT.Client/PBT.Client.csproj"
 project_text = pbt_project.read_text(encoding="utf-8-sig")
-# Compile against the package assembly but do not deploy it: EFT's own
-# Newtonsoft.Json is the runtime implementation expected by Assembly-CSharp.
+# PBT's Newtonsoft usage resolves through the SPT 5 GameLibs compile reference.
+# Never add a standalone NuGet copy that can shadow the runtime IL2CPP bridge.
 project_text = re.sub(
     r'\s*<PackageReference Include="Newtonsoft\.Json"[^>]*/>',
     "",
@@ -527,18 +664,107 @@ project_text = re.sub(
     project_text,
     flags=re.S
 )
-newtonsoft_items = """  <ItemGroup>
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" ExcludeAssets="compile" />
-    <Reference Include="Newtonsoft.Json">
-      <HintPath>$(NuGetPackageRoot)newtonsoft.json/13.0.3/lib/net6.0/Newtonsoft.Json.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-  </ItemGroup>
-"""
-project_text, n = re.subn(r"</Project>", newtonsoft_items + "</Project>", project_text, count=1)
-assert n == 1, "Could not add PBT client Newtonsoft compile reference"
 pbt_project.write_text(project_text, encoding="utf-8")
 
+
+# SPT 5.0 changed the death-screen Show overload. Find it by the stable
+# Profile/ExitStatus arguments and read arguments by runtime type.
+replace(
+    "HarmonyProfiles/src/PBT.Client/UI/DeathProfileUi.cs",
+    """        var show = AccessTools.Method(
+            typeof(SessionResultExitStatus),
+            nameof(SessionResultExitStatus.Show),
+            new[]
+            {
+                typeof(Profile),
+                typeof(PlayerVisualRepresentation),
+                typeof(ESideType),
+                typeof(ExitStatus),
+                typeof(TimeSpan),
+                typeof(IEftSession),
+                typeof(bool),
+            }
+        );""",
+    """        var show = AccessTools.FirstMethod(
+            typeof(SessionResultExitStatus),
+            method => method.Name == nameof(SessionResultExitStatus.Show)
+                && method.GetParameters().Any(parameter => parameter.ParameterType == typeof(Profile))
+                && method.GetParameters().Any(parameter => parameter.ParameterType == typeof(ExitStatus))
+        );"""
+)
+replace(
+    "HarmonyProfiles/src/PBT.Client/UI/DeathProfileUi.cs",
+    """        Profile __0,
+        ExitStatus __3,
+        IEftSession __5,""",
+    """        object[] __args,"""
+)
+replace(
+    "HarmonyProfiles/src/PBT.Client/UI/DeathProfileUi.cs",
+    "            var aggressor = __0.EftStats?.Aggressor;",
+    """            var profile = __args.OfType<Profile>().FirstOrDefault();
+            var status = __args.OfType<ExitStatus>().FirstOrDefault();
+            var session = __args.OfType<IEftSession>().FirstOrDefault();
+            var aggressor = profile?.EftStats?.Aggressor;"""
+)
+replace(
+    "HarmonyProfiles/src/PBT.Client/UI/DeathProfileUi.cs",
+    "__3 != ExitStatus.Killed",
+    "status != ExitStatus.Killed"
+)
+replace(
+    "HarmonyProfiles/src/PBT.Client/UI/DeathProfileUi.cs",
+    """            )
+                return;
+
+            var menu =""",
+    """            )
+                return;
+            if (session is null)
+            {
+                Plugin.Report("Killer profile menu unavailable; SPT death screen did not expose an IEftSession argument.");
+                return;
+            }
+
+            var menu ="""
+)
+replace(
+    "HarmonyProfiles/src/PBT.Client/UI/DeathProfileUi.cs",
+    "                __5,",
+    "                session,"
+)
+replace(
+    "HarmonyProfiles/src/PBT.Client/Plugin.cs",
+    "            DeathProfileUi.Install(harmony);",
+    """            try
+            {
+                DeathProfileUi.Install(harmony);
+            }
+            catch (Exception ex)
+            {
+                log?.LogWarning("PBT death-screen UI disabled; raid and killer capture hooks remain active. " + ex.Message);
+            }"""
+)
+
+# ABPS references EFT JsonConverter subclasses in Assembly-CSharp. Compile
+# against the same Newtonsoft contract as SPT 5/PBT, without shipping a private
+# copy that could shadow EFT runtime assemblies.
+abps_project = root / "BotPlacementSystem/Client/acidphantasm-botplacementsystem.csproj"
+abps_text = abps_project.read_text(encoding="utf-8-sig")
+# BossSpawnTracking was migrated to System.Text.Json; APBS client must not
+# introduce a second Newtonsoft implementation into the IL2CPP process.
+abps_text = re.sub(
+    r'\s*<PackageReference Include="Newtonsoft\.Json"[^>]*/>',
+    "",
+    abps_text
+)
+abps_text = re.sub(
+    r'\s*<Reference Include="Newtonsoft\.Json">.*?</Reference>',
+    "",
+    abps_text,
+    flags=re.S
+)
+abps_project.write_text(abps_text, encoding="utf-8")
 
 # EFT exposes its own Il2Cpp JsonConvert overloads in the client namespace.
 # Force the managed Newtonsoft serializer for this plain HTTP JSON payload.
@@ -565,3 +791,528 @@ replace(
     "Newtonsoft.Json.JsonConvert.SerializeObject(new { AccountId = account })",
     'new JObject { ["AccountId"] = account }.ToString(Formatting.None)'
 )
+
+# SPT 5 IL2CPP's Newtonsoft bridge cannot safely unbox nullable value types
+# through JToken.Value<T?>. Read the token first, then unbox the non-nullable
+# value type so absent/null JSON values still retain their documented defaults.
+jtoken_migrations = [
+    ("HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+     'play.Value<float?>("TargetsYou") ?? .35f',
+     'play["TargetsYou"]?.Value<float>() ?? .35f'),
+    ("HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+     'play.Value<float?>("Rivalry") ?? .5f',
+     'play["Rivalry"]?.Value<float>() ?? .5f'),
+    ("HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+     'p?.Value<float?>(cheat.ToString()) ?? 0',
+     'p?[cheat.ToString()]?.Value<float>() ?? 0'),
+    ("HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+     'p?.Value<float?>("AimAccuracy") ?? .7f',
+     'p?["AimAccuracy"]?.Value<float>() ?? .7f'),
+    ("HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+     'p?.Value<float?>("ReactionTime") ?? 1f',
+     'p?["ReactionTime"]?.Value<float>() ?? 1f'),
+    ("HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+     'p?.Value<float?>("SpeedMultiplier") ?? 2.2f',
+     'p?["SpeedMultiplier"]?.Value<float>() ?? 2.2f'),
+    ("HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+     '(table[type.ToString()] as JObject)?.Value<float?>("Weight") ?? 0',
+     '(table[type.ToString()] as JObject)?["Weight"]?.Value<float>() ?? 0'),
+    ("HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+     'play.Value<float?>("BlatantBanBoost") ?? 1',
+     'play["BlatantBanBoost"]?.Value<float>() ?? 1'),
+    ("HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+     'play.Value<float?>("BanPerMinute") ?? 0',
+     'play["BanPerMinute"]?.Value<float>() ?? 0'),
+    ("HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+     'play.Value<bool?>("BanNotice") ?? true',
+     'play["BanNotice"]?.Value<bool>() ?? true'),
+    ("HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+     'entry.Value<float?>("AimAccuracy") ?? .7f',
+     'entry["AimAccuracy"]?.Value<float>() ?? .7f'),
+    ("HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+     'entry.Value<float?>("ReactionTime") ?? 1f',
+     'entry["ReactionTime"]?.Value<float>() ?? 1f'),
+    ("HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+     'entry.Value<float?>("SpeedMultiplier") ?? 2.2f',
+     'entry["SpeedMultiplier"]?.Value<float>() ?? 2.2f'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Matching.cs",
+     'response.Value<bool?>("Wait") == true',
+     'response["Wait"]?.Value<bool>() == true'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Matching.cs",
+     'response.Value<int?>("Looking") is int served and > 0',
+     'response["Looking"]?.Value<int>() is int served and > 0'),
+    ("HarmonyProfiles/src/PBT.Client/Plugin.cs",
+     'status.Value<bool?>("CheatReports") == true',
+     'status["CheatReports"]?.Value<bool>() == true'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Connection.cs",
+     's.Value<bool?>("RubberBand") == true',
+     's["RubberBand"]?.Value<bool>() == true'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Connection.cs",
+     's.Value<bool?>("RubberBandBots") == true',
+     's["RubberBandBots"]?.Value<bool>() == true'),
+    ("HarmonyProfiles/src/PBT.Client/UI/KillerProfileMenu.cs",
+     'resolved.Value<int?>("AccountId")?.ToString()',
+     'resolved["AccountId"]?.Value<int>().ToString()'),
+]
+for path, old, new in jtoken_migrations:
+    replace(path, old, new)
+
+
+# SPT 5.0 IL2CPP contract fixes verified against the pinned GameLibs metadata.
+# EFT's Assembly-CSharp references Newtonsoft.Json 13.0.0.0. Do not compile
+# either client against NuGet Newtonsoft.Json 13.0.3.0: that creates a second
+# JsonConverter contract and causes TypeLoadException while APBS loads EFT converters.
+for client_project in (
+    root / "HarmonyProfiles/src/PBT.Client/PBT.Client.csproj",
+    root / "BotPlacementSystem/Client/acidphantasm-botplacementsystem.csproj",
+):
+    project_text = client_project.read_text(encoding="utf-8-sig")
+    project_text = re.sub(
+        r'\s*<PackageReference Include="Newtonsoft\.Json"[^>]*/>',
+        "",
+        project_text,
+    )
+    project_text = re.sub(
+        r'\s*<Reference Include="Newtonsoft\.Json">.*?</Reference>',
+        "",
+        project_text,
+        flags=re.S,
+    )
+    assert "Newtonsoft.Json" not in project_text, f"Private Newtonsoft reference remains in {client_project}"
+    client_project.write_text(project_text, encoding="utf-8")
+
+
+# SPT 5.0's GetOtherPlayerProfile returns an IL2CPP Task, not System.Threading.Tasks.Task.
+# The custom PBT profile menu already owns the click flow, so wait for the upload
+# there rather than patching an incompatible return type.
+pbt_plugin = root / "HarmonyProfiles/src/PBT.Client/Plugin.cs"
+s = pbt_plugin.read_text(encoding="utf-8-sig")
+view_lookup = """            var view = AccessTools.Method(
+                typeof(ClientBackendSession),
+                nameof(ClientBackendSession.GetOtherPlayerProfile),
+                new[] { typeof(string) }
+            );
+"""
+assert s.count(view_lookup) == 1, "Unexpected PBT GetOtherPlayerProfile lookup"
+s = s.replace(view_lookup, "", 1)
+view_patch = """            if (view?.ReturnType == typeof(Task<Result<OtherPlayerProfileDescriptor>>))
+                harmony.Patch(view, prefix: new HarmonyMethod(typeof(Plugin), nameof(View)));
+            else
+                log?.LogWarning("PBT killer profile view delay disabled; GetOtherPlayerProfile uses an unsupported return type.");
+"""
+assert s.count(view_patch) == 1, "Unexpected PBT GetOtherPlayerProfile patch"
+s = s.replace(view_patch, "", 1)
+view_methods = """    private static bool View(ClientBackendSession __instance, string __0, ref Task<Result<OtherPlayerProfileDescriptor>> __result)
+    {
+        Task upload = pendingUpload;
+        if (__0 != pendingAccount || upload.IsCompleted)
+            return true;
+        __result = ViewAfterUpload(__instance, __0, upload);
+        return false;
+    }
+
+    private static async Task<Result<OtherPlayerProfileDescriptor>> ViewAfterUpload(
+        ClientBackendSession session,
+        string account,
+        Task upload
+    )
+    {
+        await upload;
+        return await session.GetOtherPlayerProfile(account);
+    }
+
+"""
+assert s.count(view_methods) == 1, "Unexpected PBT profile view delay methods"
+s = s.replace(view_methods, "", 1)
+wait_method = """    internal static async Task WaitForKillerUpload()
+    {
+        var upload = pendingUpload;
+        if (!upload.IsCompleted)
+        {
+            var completed = await Task.WhenAny(upload, Task.Delay(TimeSpan.FromSeconds(15)));
+            if (completed != upload)
+            {
+                log?.LogWarning("PBT killer snapshot upload is still pending after 15 seconds; opening the profile anyway.");
+                return;
+            }
+        }
+
+        try
+        {
+            await upload;
+        }
+        catch (Exception ex)
+        {
+            log?.LogWarning("PBT killer snapshot upload failed before profile view: " + ex.Message);
+        }
+    }
+
+"""
+started = "    private static void Started(GameWorld __instance)\n"
+assert s.count(started) == 1, "PBT Started insertion point missing"
+s = s.replace(started, wait_method + started, 1)
+pbt_plugin.write_text(s, encoding="utf-8")
+
+
+# Wait at the actual PBT profile-menu click before asking EFT to fetch the profile.
+killer_menu = root / "HarmonyProfiles/src/PBT.Client/UI/KillerProfileMenu.cs"
+s = killer_menu.read_text(encoding="utf-8-sig")
+old_open = """            await ItemUiContext.Instance.ShowPlayerProfileScreen(target, EItemViewType.OtherPlayerProfileSimple);"""
+new_open = """            await Plugin.WaitForKillerUpload();
+            if (this == null || !isActiveAndEnabled || revision != currentRevision)
+                return;
+            await ItemUiContext.Instance.ShowPlayerProfileScreen(target, EItemViewType.OtherPlayerProfileSimple);"""
+assert s.count(old_open) == 1, "Killer profile open call changed"
+s = s.replace(old_open, new_open, 1)
+killer_menu.write_text(s, encoding="utf-8")
+
+
+# SPT 5 exposes UI backing members as properties, not Harmony-injectable fields.
+death_ui = root / "HarmonyProfiles/src/PBT.Client/UI/DeathProfileUi.cs"
+s = death_ui.read_text(encoding="utf-8-sig")
+old_before = """    private static void BeforeShown(ReportPanel ____reportPanel)
+    {
+        if (____reportPanel == null)
+            return;
+        try
+        {
+            var menu = ____reportPanel.GetComponent<KillerProfileMenu>();"""
+new_before = """    private static void BeforeShown(SessionResultExitStatus __instance)
+    {
+        var reportPanel = AccessTools.Property(typeof(SessionResultExitStatus), "_reportPanel")?.GetValue(__instance) as ReportPanel;
+        if (reportPanel == null)
+            return;
+        try
+        {
+            var menu = reportPanel.GetComponent<KillerProfileMenu>();"""
+assert s.count(old_before) == 1, "Death-screen BeforeShown contract changed"
+s = s.replace(old_before, new_before, 1)
+s = s.replace("            ____reportPanel.Close();", "            reportPanel.Close();", 1)
+
+shown_start = s.index("    private static void Shown(")
+shown_end = s.index("    internal static bool CareerAccount", shown_start)
+shown = s[shown_start:shown_end]
+assert "ReportPanel ____reportPanel" in shown and "ComplementaryButton ____showProfileButton" in shown, "Death-screen field injection signature changed"
+shown = shown.replace(
+    "        ReportPanel ____reportPanel,\n        EFT.Hideout.ComplementaryButton ____showProfileButton\n",
+    "",
+    1,
+)
+shown = shown.replace("        object[] __args,\n    )", "        object[] __args\n    )", 1)
+shown = shown.replace(
+    "    {\n        try\n        {\n",
+    """    {
+        var reportPanel = AccessTools.Property(typeof(SessionResultExitStatus), "_reportPanel")?.GetValue(__instance) as ReportPanel;
+        var showProfileButton = AccessTools.Property(typeof(SessionResultExitStatus), "_showProfileButton")?.GetValue(__instance) as EFT.Hideout.ComplementaryButton;
+        try
+        {
+""",
+    1,
+)
+shown = shown.replace("____reportPanel", "reportPanel").replace("____showProfileButton", "showProfileButton")
+s = s[:shown_start] + shown + s[shown_end:]
+
+# The SPT 5 profile screen Show overload has five parameters and its report panel is a property.
+old_profile_lookup = 'm => m.Name == "Show" && m.GetParameters().Length == 4'
+new_profile_lookup = 'm => m.Name == "Show" && m.GetParameters().Length == 5 && m.GetParameters().Any(parameter => parameter.ParameterType == typeof(OtherPlayerProfile)) && m.GetParameters().Any(parameter => parameter.ParameterType == typeof(IEftSession))'
+assert s.count(old_profile_lookup) == 1, "OtherPlayerProfileScreen Show lookup changed"
+s = s.replace(old_profile_lookup, new_profile_lookup, 1)
+
+before_profile_start = s.index("    private static void BeforeProfileShown(")
+before_profile_end = s.index("    private static void ProfileShown(", before_profile_start)
+before_profile = s[before_profile_start:before_profile_end]
+before_profile = before_profile.replace(
+    "private static void BeforeProfileShown(OtherPlayerProfile __0, IEftSession __3, ReportPanel ____reportPanel)",
+    "private static void BeforeProfileShown(OtherPlayerProfile __0, IEftSession __3, OtherPlayerProfileScreen __instance)",
+    1,
+)
+before_profile = before_profile.replace("____reportPanel", "reportPanel")
+before_profile, count = re.subn(
+    r'(private static void BeforeProfileShown\([^)]*\)\s*\{)',
+    lambda match: match.group(1) + "\n        var reportPanel = AccessTools.Property(typeof(OtherPlayerProfileScreen), \"_reportPanel\")?.GetValue(__instance) as ReportPanel;",
+    before_profile,
+    count=1,
+)
+assert count == 1 and "var reportPanel =" in before_profile, "Could not inject SPT 5 report panel property into BeforeProfileShown"
+s = s[:before_profile_start] + before_profile + s[before_profile_end:]
+
+profile_start = s.index("    private static void ProfileShown(")
+profile_end = s.index("    private static void ReportsInteractionUpdated", profile_start)
+profile = s[profile_start:profile_end]
+profile = profile.replace(
+    "private static void ProfileShown(IEftSession __3, ReportPanel ____reportPanel)",
+    "private static void ProfileShown(IEftSession __3, OtherPlayerProfileScreen __instance)",
+    1,
+)
+profile = profile.replace("____reportPanel", "reportPanel")
+profile, count = re.subn(
+    r'(private static void ProfileShown\([^)]*\)\s*\{)',
+    lambda match: match.group(1) + "\n        var reportPanel = AccessTools.Property(typeof(OtherPlayerProfileScreen), \"_reportPanel\")?.GetValue(__instance) as ReportPanel;",
+    profile,
+    count=1,
+)
+assert count == 1 and "var reportPanel =" in profile, "Could not inject SPT 5 report panel property into ProfileShown"
+s = s[:profile_start] + profile + s[profile_end:]
+
+lifetime_start = s.index("    private static void LifetimeShown(")
+lifetime_end = s.rfind("\n}")
+lifetime = s[lifetime_start:lifetime_end]
+old_lifetime_signature = """    private static void LifetimeShown(
+        EFT.Counters.CountersCollection ____pmcStats,
+        int ____registrationDate,
+        bool ____selfStats,
+        LocalizedText ____overallLifetimeLabel
+    )"""
+new_lifetime_signature = """    private static void LifetimeShown(OverallStatsPanel __instance)"""
+assert lifetime.count(old_lifetime_signature) == 1, "OverallStatsPanel lifetime hook signature changed"
+lifetime = lifetime.replace(old_lifetime_signature, new_lifetime_signature, 1)
+lifetime = lifetime.replace(
+    "        try\n        {\n",
+    """        try
+        {
+            var pmcStats = AccessTools.Property(typeof(OverallStatsPanel), "_pmcStats")?.GetValue(__instance) as EFT.Counters.CountersCollection;
+            var registrationDate = (int?)AccessTools.Property(typeof(OverallStatsPanel), "_registrationDate")?.GetValue(__instance) ?? 0;
+            var selfStats = (bool?)AccessTools.Property(typeof(OverallStatsPanel), "_selfStats")?.GetValue(__instance) ?? true;
+            var overallLifetimeLabel = AccessTools.Property(typeof(OverallStatsPanel), "_overallLifetimeLabel")?.GetValue(__instance) as LocalizedText;
+            if (overallLifetimeLabel == null)
+                return;
+""",
+    1,
+)
+lifetime = lifetime.replace("____pmcStats", "pmcStats").replace("____registrationDate", "registrationDate").replace("____selfStats", "selfStats").replace("____overallLifetimeLabel", "overallLifetimeLabel")
+s = s[:lifetime_start] + lifetime + s[lifetime_end:]
+death_ui.write_text(s, encoding="utf-8")
+
+
+# HideoutScreenOverlay and HideoutScreenRear expose these members as properties.
+hideout_gate = root / "HarmonyProfiles/src/PBT.Client/UI/HideoutAccessGate.cs"
+s = hideout_gate.read_text(encoding="utf-8-sig")
+old_show = """        var show = AccessTools.Method(
+            typeof(HideoutScreenOverlay),
+            "Show",
+            new[] { typeof(HideoutPlayerOwner), typeof(bool), typeof(IEftSession), typeof(AreaData[]), typeof(HideoutScreenRear) }
+        );"""
+new_show = """        var show = AccessTools.FirstMethod(
+            typeof(HideoutScreenOverlay),
+            method =>
+            {
+                var parameters = method.GetParameters();
+                return method.Name == "Show"
+                    && parameters.Length == 5
+                    && parameters[0].ParameterType == typeof(HideoutPlayerOwner)
+                    && parameters[1].ParameterType == typeof(bool)
+                    && parameters[2].ParameterType == typeof(IEftSession)
+                    && parameters[4].ParameterType == typeof(HideoutScreenRear);
+            }
+        );"""
+assert s.count(old_show) == 1, "HideoutScreenOverlay.Show lookup changed"
+s = s.replace(old_show, new_show, 1)
+hideout_gate.write_text(s, encoding="utf-8")
+
+
+# Do not let an optional Hideout UI contract disable PBT raid/killer capture.
+pbt_plugin = root / "HarmonyProfiles/src/PBT.Client/Plugin.cs"
+s = pbt_plugin.read_text(encoding="utf-8-sig")
+old_gate_install = "            HideoutAccessGate.Install(harmony);"
+new_gate_install = """            try
+            {
+                HideoutAccessGate.Install(harmony);
+            }
+            catch (Exception ex)
+            {
+                log?.LogWarning("PBT hideout access gate disabled; raid and killer capture remain active. " + ex.Message);
+            }"""
+assert s.count(old_gate_install) == 1, "HideoutAccessGate install call changed"
+s = s.replace(old_gate_install, new_gate_install, 1)
+old_btr_install = "            BtrGuard.Install(harmony);"
+new_btr_install = """            try
+            {
+                BtrGuard.Install(harmony);
+            }
+            catch (Exception ex)
+            {
+                log?.LogWarning("PBT BTR guard disabled; raid and killer capture remain active. " + ex.Message);
+            }"""
+assert s.count(old_btr_install) == 1, "BtrGuard install call changed"
+s = s.replace(old_btr_install, new_btr_install, 1)
+old_visit_install = "            HideoutVisitGuard.Install(harmony);"
+new_visit_install = """            try
+            {
+                HideoutVisitGuard.Install(harmony);
+            }
+            catch (Exception ex)
+            {
+                log?.LogWarning("PBT hideout visit guard disabled; raid and killer capture remain active. " + ex.Message);
+            }"""
+assert s.count(old_visit_install) == 1, "HideoutVisitGuard install call changed"
+s = s.replace(old_visit_install, new_visit_install, 1)
+pbt_plugin.write_text(s, encoding="utf-8")
+
+
+# The 5.0 bot hostility pipeline uses CheckDeadTargetHostilityRule and
+# BotGroupHostility, not the removed BotsGroup.IsPlayerEnemy/AddEnemy methods.
+btr_guard = root / "HarmonyProfiles/src/PBT.Client/Cheaters/BtrGuard.cs"
+btr_guard.write_text("""using EFT;
+using HarmonyLib;
+
+namespace PBT.Client.Cheaters;
+
+// Keeps every bot, cheaters included, from treating the BTR as an enemy.
+// SPT 5.0 evaluates hostility through CheckDeadTargetHostilityRule and
+// BotGroupHostility; the 4.x IsPlayerEnemy/AddEnemy hooks no longer exist.
+internal static class BtrGuard
+{
+    internal static void Install(PBT.Client.PatchRouter harmony)
+    {
+        var botRule = AccessTools.Method(
+            typeof(CheckDeadTargetHostilityRule),
+            nameof(CheckDeadTargetHostilityRule.EvaluateHostility),
+            new[] { typeof(BotGroupInnerHostilityData), typeof(BotHostilityData) }
+        );
+        var addEnemy = AccessTools.Method(typeof(BotGroupHostility), nameof(BotGroupHostility.AddEnemyAction));
+        var isEnemy = AccessTools.Method(typeof(BotsGroup), nameof(BotsGroup.IsEnemy), new[] { typeof(IPlayer) });
+
+        if (botRule == null)
+            throw new MissingMethodException("SPT 5.0 bot hostility rule unavailable.");
+
+        harmony.Patch(botRule, prefix: new HarmonyMethod(typeof(BtrGuard), nameof(BotRule)));
+        if (addEnemy != null)
+            harmony.Patch(addEnemy, prefix: new HarmonyMethod(typeof(BtrGuard), nameof(AddEnemyAction)));
+        if (isEnemy != null)
+            harmony.Patch(isEnemy, prefix: new HarmonyMethod(typeof(BtrGuard), nameof(IsEnemy)));
+    }
+
+    internal static bool IsBtr(IPlayer? player)
+    {
+        try
+        {
+            return player?.AIData?.BotOwner?.Profile?.Info?.Settings?.Role == WildSpawnType.shooterBTR;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool IsBtrGroup(object? group)
+    {
+        try
+        {
+            if (group is BotsGroup botsGroup)
+                return botsGroup.InitialBotType == WildSpawnType.shooterBTR;
+            var role = group == null ? null : AccessTools.Property(group.GetType(), "InitialBotType")?.GetValue(group);
+            return role is WildSpawnType spawnType && spawnType == WildSpawnType.shooterBTR;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool IsBtrGroup(BotGroupInnerHostilityData? data) =>
+        data?.InitialBotRole == WildSpawnType.shooterBTR || IsBtrGroup(data?.OwnedGroup);
+
+    private static bool BotRule(
+        BotGroupInnerHostilityData __0,
+        BotHostilityData __1,
+        ref BotHostilityStatus __result
+    )
+    {
+        var target = __1?.Player;
+        if (target == null || target.HealthController?.IsAlive != true)
+            return true;
+        if (!IsBtrGroup(__0) && !IsBtr(target))
+            return true;
+
+        __result = BotHostilityStatus.Neutral;
+        return false;
+    }
+
+    private static bool AddEnemyAction(BotGroupHostility __instance, IPlayer __0) =>
+        __0 == null || (!IsBtrGroup(__instance?.OwnedGroup) && !IsBtr(__0));
+
+    private static bool IsEnemy(BotsGroup __instance, IPlayer player, ref bool __result)
+    {
+        if (!IsBtrGroup(__instance) && !IsBtr(player))
+            return true;
+
+        __result = false;
+        return false;
+    }
+}
+""", encoding="utf-8")
+
+
+# Hideout visit guard: SPT 5 has a five-argument profile Show overload and
+# exposes the hideout button as a property. Keep the optional guard fail-soft.
+hideout_visit = root / "HarmonyProfiles/src/PBT.Client/UI/HideoutVisitGuard.cs"
+s = hideout_visit.read_text(encoding="utf-8-sig")
+if "using EFT;\n" not in s:
+    s = s.replace("using System.Reflection;\n", "using System.Reflection;\nusing EFT;\n", 1)
+s = s.replace(
+    'm => m.Name == "Show" && m.GetParameters().Length == 4',
+    'm => m.Name == "Show" && m.GetParameters().Length == 5 && m.GetParameters().Any(parameter => parameter.ParameterType == typeof(OtherPlayerProfile)) && m.GetParameters().Any(parameter => parameter.ParameterType == typeof(IEftSession))',
+)
+s = s.replace("HideoutButton?.FieldType", "HideoutButton?.PropertyType")
+s = s.replace(
+    "private static DefaultUIButton? disabled;",
+    "private static object? disabled;\n    private static bool disabledInteractive;\n    private static string disabledTooltip = string.Empty;"
+)
+s = s.replace(
+    "GameMember.MemberType(HideoutButton) != typeof(DefaultUIButton)",
+    "GameMember.MemberType(HideoutButton) != typeof(DefaultUiButtonNewStyle)"
+)
+s = s.replace(
+    'var menu = AccessTools.FirstMethod(typeof(MenuScreen), m => m.Name == "Show" && m.GetParameters().Length == 3);',
+    'var menus = AccessTools.GetDeclaredMethods(typeof(MenuScreen)).Where(method => method.Name == "Show" && (method.GetParameters().Length == 1 || method.GetParameters().Length == 5)).ToArray();'
+)
+s = s.replace("            || menu == null", "            || menus.Length == 0")
+s = s.replace(
+    '        harmony.Patch(menu, postfix: new HarmonyMethod(typeof(HideoutVisitGuard), nameof(MenuShown)));',
+    '        foreach (var menu in menus)\n            harmony.Patch(menu, postfix: new HarmonyMethod(typeof(HideoutVisitGuard), nameof(MenuShown)));'
+)
+profile_start = s.index("    private static void ProfileShown(")
+profile_end = s.index("    private static bool BeforeLoad()", profile_start)
+new_profile = """    private static void ProfileShown(OtherPlayerProfileScreen __instance)
+    {
+        try
+        {
+            var button = GameMember.GetValue(HideoutButton, __instance);
+            if (button == null)
+                return;
+
+            var type = button.GetType();
+            var interactive = AccessTools.Property(type, "IsInteractive");
+            var tooltip = AccessTools.Property(type, "_tooltip");
+            var setAvailability = AccessTools.Method(type, "SetAvailability", new[] { typeof(bool), typeof(string) });
+            if (interactive == null || setAvailability == null)
+                throw new MissingMemberException("DefaultUiButtonNewStyle availability contract unavailable.");
+
+            if (!sessionEnd)
+            {
+                if (ReferenceEquals(button, disabled))
+                {
+                    setAvailability.Invoke(button, new object[] { disabledInteractive, disabledTooltip });
+                    disabled = null;
+                }
+                return;
+            }
+
+            var isInteractive = (bool)(interactive.GetValue(button) ?? false);
+            if (!isInteractive)
+                return;
+
+            disabled = button;
+            disabledInteractive = isInteractive;
+            disabledTooltip = tooltip?.GetValue(button) as string ?? string.Empty;
+            setAvailability.Invoke(button, new object[] { false, Reason });
+        }
+        catch (Exception ex)
+        {
+            Plugin.Report("Hideout visit guard failed: " + ex.Message);
+        }
+    }
+
+"""
+s = s[:profile_start] + new_profile + s[profile_end:]
+hideout_visit.write_text(s, encoding="utf-8")

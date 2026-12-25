@@ -48,6 +48,25 @@ Console.WriteLine($"APBS Harmony smoke: {count} passed, {failures.Count} failed.
 
 try
 {
+    var metadataType = typeof(PBT.Server.PopulationStore).Assembly.GetType("PBT.Server.ModMetadata")
+        ?? throw new Exception("PBT mod metadata type missing");
+    var metadata = Activator.CreateInstance(metadataType)
+        ?? throw new Exception("PBT mod metadata could not be constructed");
+    var dependencies = metadataType.GetProperty("ModDependencies")?.GetValue(metadata) as System.Collections.IDictionary
+        ?? throw new Exception("PBT mod dependency metadata missing");
+    var apbsRange = dependencies["com.acidphantasm.progressivebotsystem"]?.ToString();
+    if (apbsRange is null || !apbsRange.Contains("<3.1.0", StringComparison.Ordinal))
+        throw new Exception($"PBT loader dependency does not admit APBS 3.0.x: {apbsRange}");
+    Console.WriteLine("PASS PBT APBS loader dependency metadata: APBS 3.0.x accepted");
+}
+catch (Exception e)
+{
+    failures.Add("PBT APBS loader dependency metadata");
+    Console.Error.WriteLine(e);
+}
+
+try
+{
     var apbsLevelPatch = assembly.GetType("ProgressiveBotSystem.Patches.GenerateBotLevel")
         ?? throw new Exception("APBS GenerateBotLevel patch type missing");
     var prefix = apbsLevelPatch.GetMethod("Prefix", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
@@ -86,6 +105,86 @@ catch (Exception e)
     failures.Add("PBT APBS career bridge contract");
     Console.Error.WriteLine(e);
 }
+try
+{
+    var inventoryPatch = assembly.GetType("ProgressiveBotSystem.Patches.GenerateInventoryPatch")
+        ?? throw new Exception("APBS inventory patch type missing");
+    var levelPatch = assembly.GetType("ProgressiveBotSystem.Patches.GenerateBotLevel")
+        ?? throw new Exception("APBS level patch type missing");
+
+    Type StaticServiceType(Type owner, string name)
+    {
+        var field = owner.GetField(name, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+            ?? throw new Exception($"APBS service field {owner.Name}.{name} missing");
+        if (!field.IsStatic) throw new Exception($"APBS service field {name} is not static");
+        return field.FieldType;
+    }
+
+    var generatorType = StaticServiceType(inventoryPatch, "_customBotInventoryGenerator");
+    var equipmentHelperType = StaticServiceType(inventoryPatch, "_botEquipmentHelper");
+    var lootGeneratorType = StaticServiceType(inventoryPatch, "_customBotLootGenerator");
+    var tierHelperType = StaticServiceType(levelPatch, "_tierHelper");
+
+    var chancesType = assembly.GetType("ProgressiveBotSystem.Models.ApbsChances")
+        ?? throw new Exception("APBS ApbsChances model missing");
+    var generationType = assembly.GetType("ProgressiveBotSystem.Models.ApbsGeneration")
+        ?? throw new Exception("APBS ApbsGeneration model missing");
+    var questType = assembly.GetType("ProgressiveBotSystem.Models.QuestData")
+        ?? throw new Exception("APBS QuestData model missing");
+
+    MethodInfo Method(Type owner, string name, int parameterCount) =>
+        owner.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .SingleOrDefault(m => m.Name == name && m.GetParameters().Length == parameterCount)
+        ?? throw new Exception($"APBS method {owner.Name}.{name}/{parameterCount} missing");
+
+    string[] Parameters(MethodInfo method) => method.GetParameters().Select(p => p.ParameterType.Name).ToArray();
+    void Expect(MethodInfo method, params string[] expected)
+    {
+        if (!Parameters(method).SequenceEqual(expected))
+            throw new Exception($"APBS {method.DeclaringType?.Name}.{method.Name} contract changed: {string.Join(", ", Parameters(method))}");
+    }
+
+    var equipment = Method(generatorType, "GenerateAndAddEquipmentToBot", 8);
+    Expect(equipment, "MongoId", "MongoId", "BotTypeInventory", "ApbsChances", "BotBaseInventory", "BotGenerationDetails", "Int32", "QuestData");
+    var weapons = Method(generatorType, "GenerateAndAddWeaponsToBot", 9);
+    Expect(weapons, "MongoId", "BotTypeInventory", "ApbsChances", "MongoId", "BotBaseInventory", "BotGenerationDetails", "ApbsGeneration", "Int32", "QuestData");
+    var loot = Method(lootGeneratorType, "GenerateLoot", 7);
+    Expect(loot, "MongoId", "MongoId", "BotType", "BotGenerationDetails", "BotBaseInventory", "Int32", "Int32");
+
+    var chances = equipmentHelperType.GetMethod(
+        "GetChancesByBotRole",
+        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+        null,
+        new[] { typeof(string), typeof(int) },
+        null
+    ) ?? throw new Exception("APBS GetChancesByBotRole(string, int) missing");
+    if (chances.ReturnType != chancesType) throw new Exception("APBS chance helper return type changed");
+    var tier = tierHelperType.GetMethod(
+        "GetTierByLevel",
+        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+        null,
+        new[] { typeof(int) },
+        null
+    ) ?? throw new Exception("APBS GetTierByLevel(int) missing");
+    if (tier.ReturnType != typeof(int)) throw new Exception("APBS tier helper return type changed");
+    if (equipment.GetParameters()[7].ParameterType != questType || weapons.GetParameters()[8].ParameterType != questType)
+        throw new Exception("APBS QuestData parameter type changed");
+    if (chancesType.GetProperty("Generation")?.PropertyType != generationType)
+        throw new Exception("APBS ApbsChances.Generation type changed");
+    var contextType = typeof(PBT.Server.PopulationStore).Assembly.GetType("PBT.Server.ApbsGenerationContext")
+        ?? throw new Exception("PBT APBS generation context adapter missing");
+    var installContext = contextType.GetMethod("Install", BindingFlags.Static | BindingFlags.NonPublic)
+        ?? throw new Exception("PBT APBS generation context installer missing");
+    installContext.Invoke(null, [assembly, new Harmony("port.smoke.pbt.apbs.context")]);
+
+    Console.WriteLine("PASS PBT APBS gear bridge contract: inventory, weapons, loot, chances, tier and raid-context services");
+}
+catch (Exception e)
+{
+    failures.Add("PBT APBS gear bridge contract");
+    Console.Error.WriteLine(e);
+}
+
 try
 {
     var pmc = (SPTarkov.Server.Core.Models.Spt.Config.PmcConfig)RuntimeHelpers.GetUninitializedObject(typeof(SPTarkov.Server.Core.Models.Spt.Config.PmcConfig));
@@ -150,4 +249,34 @@ catch (Exception e)
     Console.Error.WriteLine(e);
 }
 
+try
+{
+    var resolver = typeof(PBT.Server.PopulationStore).GetMethod("ResolvePmcTemplate", BindingFlags.Static | BindingFlags.NonPublic)
+        ?? throw new Exception("PBT PMC gear template resolver missing");
+    var currentTypes = new Dictionary<string, SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?>
+    {
+        ["pmcusec"] = new() { FirstNames = ["USEC_GEAR_TEMPLATE"] },
+        ["pmcbear"] = new() { FirstNames = ["BEAR_GEAR_TEMPLATE"] }
+    };
+    var usec = (SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?)resolver.Invoke(null, [currentTypes, "Usec"]);
+    var bear = (SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?)resolver.Invoke(null, [currentTypes, "Bear"]);
+    if (usec?.FirstNames.Single() != "USEC_GEAR_TEMPLATE" || bear?.FirstNames.Single() != "BEAR_GEAR_TEMPLATE")
+        throw new Exception("PBT did not resolve SPT 5 PMC gear templates.");
+
+    var legacyTypes = new Dictionary<string, SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?>
+    {
+        ["usec"] = new() { FirstNames = ["LEGACY_USEC_GEAR"] },
+        ["bear"] = new() { FirstNames = ["LEGACY_BEAR_GEAR"] }
+    };
+    var legacyUsec = (SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?)resolver.Invoke(null, [legacyTypes, "Usec"]);
+    var legacyBear = (SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?)resolver.Invoke(null, [legacyTypes, "Bear"]);
+    if (legacyUsec?.FirstNames.Single() != "LEGACY_USEC_GEAR" || legacyBear?.FirstNames.Single() != "LEGACY_BEAR_GEAR")
+        throw new Exception("PBT legacy PMC gear template fallback failed.");
+    Console.WriteLine("PASS PBT PMC gear template resolution: SPT 5 pmcusec/pmcbear and legacy fallback");
+}
+catch (Exception e)
+{
+    failures.Add("PBT PMC gear template resolution");
+    Console.Error.WriteLine(e);
+}
 return failures.Count == 0 && count > 0 ? 0 : 1;
