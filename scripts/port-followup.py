@@ -316,6 +316,15 @@ if os.environ.get("APBS_UPSTREAM_PREPORTED") == "1":
 
 
 
+# APBS 5.0x-dev advertises ModMetadata version 3.0.0. PBT's reflected
+# career/gear adapters are separately validated against that API below, so its
+# loader dependency must admit 3.0.x rather than rejecting the mod before load.
+replace(
+    "HarmonyProfiles/src/PBT.Server/ModMetadata.cs",
+    'new(">=2.5.0 <3.0.0")',
+    'new(">=2.5.0 <3.1.0")'
+)
+
 # The SPT 5.0 APBS port removes the obsolete template-bound parameter from
 # GenerateBotLevel.Prefix and supplies the full range internally. Teach PBT's
 # reflection adapter that current signature while retaining the legacy shape.
