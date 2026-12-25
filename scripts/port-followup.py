@@ -1319,32 +1319,20 @@ for source_file in pbt_client_root.rglob("*.cs"):
 cheater_roster = pbt_client_root / "Cheaters/CheaterRoster.cs"
 cheater_source = cheater_roster.read_text(encoding="utf-8-sig")
 
-# Temporary CI diagnostic: expose the exact pointer conversion used by the
-# pinned PBT source before applying the SPT 5 runtime fix.
-debug_index = cheater_source.find("IsTruced")
-if debug_index >= 0:
-    debug_start = cheater_source.rfind("\n", 0, debug_index) + 1
-    debug_open = cheater_source.find("{", debug_index)
-    debug_end = debug_open
-    depth = 0
-    if debug_open >= 0:
-        for index in range(debug_open, len(cheater_source)):
-            if cheater_source[index] == "{":
-                depth += 1
-            elif cheater_source[index] == "}":
-                depth -= 1
-                if depth == 0:
-                    debug_end = index + 1
-                    break
-    print("PBT DEBUG IsTruced method:\n" + cheater_source[debug_start:debug_end])
-else:
-    print("PBT DEBUG IsTruced method not found")
-debug_truce_lines = [
-    f"{index + 1}: {line}"
-    for index, line in enumerate(cheater_source.splitlines())
-    if "truceGroups" in line
-]
-print("PBT DEBUG truceGroups references:\\n" + "\\n".join(debug_truce_lines))
+# SPT 5 is 64-bit. Keep IL2CPP object identity as IntPtr instead of
+# narrowing native pointers through IntPtr.ToInt32(), which overflows.
+cheater_source, truce_groups_type_count = re.subn(
+    r"HashSet<int>(\\s+truceGroups\\b)",
+    r"HashSet<System.IntPtr>\\1",
+    cheater_source,
+    count=1,
+)
+if truce_groups_type_count != 1:
+    raise RuntimeError(f"Expected one truceGroups HashSet<int>, migrated {truce_groups_type_count}")
+cheater_source, truce_pointer_count = re.subn(r"\\.Pointer\\.ToInt32\\(\\)", ".Pointer", cheater_source)
+if truce_pointer_count != 3:
+    raise RuntimeError(f"Expected three truce group pointer conversions, migrated {truce_pointer_count}")
+
 truce_pattern = (
     r"private static void TruceHostility\(\s*"
     r"BotGroupInnerHostilityData __0,\s*"
@@ -1559,6 +1547,36 @@ matching_source = matching_source.replace(
     bridge_methods + "    private static bool Create(TarkovApplication __instance",
     1,
 )
+
+# SPT 5 changed UpdateMatchingStatus from a string status to an enum stage.
+# Preserve the simulated-online wording by mapping the local start stage to
+# the corresponding server connection stage.
+old_rename = r"""    private static void Rename(ref string status)
+    {
+        if (simulating && !ours && !handedOver)
+        {
+            handedOver = true;
+            Plugin.Trace($"Matching guard: the game reported \\"{status}\\" during simulated matching, handing the screen over.");
+        }
+
+        if (onlineWording && status == "Local game starting...")
+            status = "Connecting to server";
+    }"""
+new_rename = r"""    private static void Rename(ref EFT.UI.Matchmaker.EMatchingStage stage)
+    {
+        if (simulating && !ours && !handedOver)
+        {
+            handedOver = true;
+            Plugin.Trace($"Matching guard: the game reported stage \\"{stage}\\" during simulated matching, handing the screen over.");
+        }
+
+        if (onlineWording && stage == EFT.UI.Matchmaker.EMatchingStage.LocalGameStarting)
+            stage = EFT.UI.Matchmaker.EMatchingStage.ServerConnecting;
+    }"""
+if old_rename not in matching_source:
+    raise RuntimeError("SPT 5 matching status rename source not found")
+matching_source = matching_source.replace(old_rename, new_rename, 1)
+
 matching_file.write_text(matching_source, encoding="utf-8")
 print("Migrated PBT matching hooks to the SPT 5 IL2CPP Task contract.")
 
