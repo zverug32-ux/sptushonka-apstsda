@@ -1118,6 +1118,59 @@ replace(
     }"""
 )
 
+# Keep the Factory 4 day/night aggregate nullable-safe.
+replace(
+    "HarmonyProfiles/src/PBT.Client/UI/MapIndicators.cs",
+    """    private static bool TryStat(string id, out Stat stat)
+    {
+        if (!id.StartsWith("factory4", StringComparison.OrdinalIgnoreCase))
+            return stats.TryGetValue(id, out stat!);
+        bool day = stats.TryGetValue("factory4_day", out var d),
+            night = stats.TryGetValue("factory4_night", out var n);
+        stat =
+            !day ? n!
+            : !night ? d
+            : new Stat
+            {
+                Share = d.Share + n.Share,
+                QueueSeconds = Math.Min(d.QueueSeconds, n.QueueSeconds),
+                WeeklyBoss = d.WeeklyBoss || n.WeeklyBoss,
+            };
+        return day || night;
+    }""",
+    """    private static bool TryStat(string id, out Stat stat)
+    {
+        if (!id.StartsWith("factory4", StringComparison.OrdinalIgnoreCase))
+            return stats.TryGetValue(id, out stat!);
+
+        var hasDay = stats.TryGetValue("factory4_day", out var day);
+        var hasNight = stats.TryGetValue("factory4_night", out var night);
+        if (!hasDay && !hasNight)
+        {
+            stat = null!;
+            return false;
+        }
+        if (!hasDay)
+        {
+            stat = night!;
+            return true;
+        }
+        if (!hasNight)
+        {
+            stat = day!;
+            return true;
+        }
+
+        stat = new Stat
+        {
+            Share = day!.Share + night!.Share,
+            QueueSeconds = Math.Min(day.QueueSeconds, night.QueueSeconds),
+            WeeklyBoss = day.WeeklyBoss || night.WeeklyBoss,
+        };
+        return true;
+    }"""
+)
+
 # AccessTools.TypeByName scans every loaded assembly and calls GetTypes(),
 # which raises ReflectionTypeLoadException for SPT 5 IL2CPP wrapper assemblies.
 # Resolve optional ORBIT types by exact name in each loaded assembly instead.
