@@ -76,6 +76,7 @@ foreach (var file in files)
             "ReportPanel",
             "ExitStatusScreenController",
             "CheckDeadTargetHostilityRule",
+            "TarkovApplication",
             "ReportButton",
             "ComplementaryButton",
             "DefaultUiButtonNewStyle",
@@ -102,6 +103,10 @@ foreach (var file in files)
             {
                 var m = md.GetMethodDefinition(mh);
                 var mn = md.GetString(m.Name);
+                if (diagnosticType && name == "TarkovApplication"
+                    && !mn.Contains("LocalGame", StringComparison.OrdinalIgnoreCase)
+                    && !mn.Contains("Match", StringComparison.OrdinalIgnoreCase)
+                    && !mn.Contains("Game", StringComparison.OrdinalIgnoreCase)) continue;
                 if (!diagnosticType && name == "Player" && mn != "OnBeenKilledByAggressor") continue;
                 if (!diagnosticType && name == "GameWorld" && mn is not ("OnGameStarted" or "RegisterPlayer" or "UnregisterPlayer" or "Dispose")) continue;
                 if (!diagnosticType && name == "ClientBackendSession" && mn != "GetOtherPlayerProfile") continue;
