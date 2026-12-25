@@ -180,6 +180,50 @@ internal static class ManagedTaskExtensions
 }
 """, encoding="utf-8")
 
+# RequestBuilds returns an IL2CPP Task and shares a native body with thousands
+# of unrelated methods. Load APBS progression after the main menu is shown.
+# This is a unique UI lifecycle hook and does not inject or await __result.
+menu_load.write_text("""using System;
+using System.Reflection;
+using BotPlacementSystemClient.Spawning;
+using BotPlacementSystemClient.Utils;
+using HarmonyLib;
+using SPT.Reflection.Patching;
+
+namespace BotPlacementSystemClient.Patches;
+
+public class MenuLoadPatch : ModulePatch
+{
+    private static bool requested;
+
+    protected override MethodBase GetTargetMethod()
+    {
+        var menuScreen = AccessTools.TypeByName("EFT.UI.MenuScreen")
+            ?? throw new TypeLoadException("EFT.UI.MenuScreen not found.");
+        var show = AccessTools.FirstMethod(menuScreen, method =>
+        {
+            var parameters = method.GetParameters();
+            return method.Name == "Show"
+                && parameters.Length == 1
+                && parameters[0].ParameterType.Name == "MainMenuBaseScreenController";
+        });
+        return show ?? throw new MissingMethodException(
+            "SPT 5.0 MenuScreen.Show(MainMenuBaseScreenController) not found."
+        );
+    }
+
+    [PatchPostfix]
+    public static void Postfix()
+    {
+        if (requested)
+            return;
+        requested = true;
+        BossSpawnTracking.LoadFromServer().HandleExceptions();
+    }
+}
+""", encoding="utf-8")
+
+
 # SPT 5.0 native spawn API: verified against restored Assembly-CSharp metadata.
 boss_patch = "BotPlacementSystem/Client/Patches/BossProgressiveRegressivePatch.cs"
 replace(boss_patch, "nameof(BotSpawner.method_10)", "nameof(BotSpawner.ActivateBotFromPool)")
@@ -853,9 +897,146 @@ jtoken_migrations = [
     ("HarmonyProfiles/src/PBT.Client/UI/KillerProfileMenu.cs",
      'resolved.Value<int?>("AccountId")?.ToString()',
      'resolved["AccountId"]?.Value<int>().ToString()'),
+
+    ("HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+     'play.Value<string?>(\"Mode\") != \"PerType\"',
+     'play[\"Mode\"]?.Value<string>() != \"PerType\"'),
+    ("HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+     'response.Value<int>(\"ProtocolVersion\") != 2',
+     'response[\"ProtocolVersion\"]!.Value<int>() != 2'),
+    ("HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+     'response.Value<bool>(\"Behaviour\")',
+     'response[\"Behaviour\"]!.Value<bool>()'),
+    ("HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+     'entry.Value<int>(\"AccountId\")',
+     'entry[\"AccountId\"]!.Value<int>()'),
+    ("HarmonyProfiles/src/PBT.Client/Cheaters/CheaterRoster.cs",
+     'entry.Value<string>(\"Type\")',
+     'entry[\"Type\"]?.Value<string>()'),
+    ("HarmonyProfiles/src/PBT.Client/Plugin.cs",
+     'status.Value<int>(\"ProtocolVersion\")',
+     'status[\"ProtocolVersion\"]!.Value<int>()'),
+    ("HarmonyProfiles/src/PBT.Client/Plugin.cs",
+     'status.Value<bool>(\"Ready\")',
+     'status[\"Ready\"]!.Value<bool>()'),
+    ("HarmonyProfiles/src/PBT.Client/Plugin.cs",
+     'status.Value<int>(\"ActivityProtocolVersion\")',
+     'status[\"ActivityProtocolVersion\"]!.Value<int>()'),
+    ("HarmonyProfiles/src/PBT.Client/Plugin.cs",
+     'item.Value<string>(\"_id\")',
+     'item[\"_id\"]?.Value<string>()'),
+    ("HarmonyProfiles/src/PBT.Client/Plugin.cs",
+     'item.Value<string>(\"parentId\")',
+     'item[\"parentId\"]?.Value<string>()'),
+    ("HarmonyProfiles/src/PBT.Client/Plugin.cs",
+     'response.Value<int>(\"ProtocolVersion\")',
+     'response[\"ProtocolVersion\"]!.Value<int>()'),
+    ("HarmonyProfiles/src/PBT.Client/Plugin.cs",
+     'response.Value<bool>(\"Accepted\")',
+     'response[\"Accepted\"]!.Value<bool>()'),
+    ("HarmonyProfiles/src/PBT.Client/RaidActivity.cs",
+     'response.Value<int>(\"Loaded\")',
+     'response[\"Loaded\"]!.Value<int>()'),
+    ("HarmonyProfiles/src/PBT.Client/RaidActivity.cs",
+     'response.Value<int>(\"ProtocolVersion\")',
+     'response[\"ProtocolVersion\"]!.Value<int>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Connection.cs",
+     's.Value<string>(\"Name\")',
+     's[\"Name\"]?.Value<string>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Connection.cs",
+     's.Value<int>(\"Ping\")',
+     's[\"Ping\"]!.Value<int>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Connection.cs",
+     's.Value<int>(\"Jitter\")',
+     's[\"Jitter\"]!.Value<int>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Connection.cs",
+     's.Value<double>(\"Loss\")',
+     's[\"Loss\"]!.Value<double>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Connection.cs",
+     's.Value<bool>(\"Bad\")',
+     's[\"Bad\"]!.Value<bool>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Connection.cs",
+     's.Value<bool>(\"Simulate\")',
+     's[\"Simulate\"]!.Value<bool>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Connection.cs",
+     's.Value<bool>(\"LossEvents\")',
+     's[\"LossEvents\"]!.Value<bool>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Connection.cs",
+     's.Value<string>(\"Region\")',
+     's[\"Region\"]?.Value<string>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/HideoutAccessGate.cs",
+     'result.Value<int>(\"ProtocolVersion\")',
+     'result[\"ProtocolVersion\"]!.Value<int>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/HideoutAccessGate.cs",
+     'result.Value<bool>(\"Managed\")',
+     'result[\"Managed\"]!.Value<bool>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/HideoutAccessGate.cs",
+     'result.Value<bool>(\"CanEnter\")',
+     'result[\"CanEnter\"]!.Value<bool>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/HideoutAccessGate.cs",
+     'result.Value<string>(\"Reason\")',
+     'result[\"Reason\"]?.Value<string>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/MapIndicators.cs",
+     'response.Value<int>(\"ProtocolVersion\")',
+     'response[\"ProtocolVersion\"]!.Value<int>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/MapIndicators.cs",
+     'map.Value.Value<double>(\"Share\")',
+     'map.Value[\"Share\"]!.Value<double>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/MapIndicators.cs",
+     'map.Value.Value<int>(\"QueueSeconds\")',
+     'map.Value[\"QueueSeconds\"]!.Value<int>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/MapIndicators.cs",
+     'map.Value.Value<bool>(\"WeeklyBoss\")',
+     'map.Value[\"WeeklyBoss\"]!.Value<bool>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Matching.cs",
+     'response.Value<int>(\"ProtocolVersion\")',
+     'response[\"ProtocolVersion\"]!.Value<int>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Matching.cs",
+     'response.Value<int>(\"Seconds\")',
+     'response[\"Seconds\"]!.Value<int>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Matching.cs",
+     'response.Value<int>(\"Matched\")',
+     'response[\"Matched\"]!.Value<int>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Matching.cs",
+     'response.Value<int>(\"Target\")',
+     'response[\"Target\"]!.Value<int>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Matching.cs",
+     'poll.Value<int>(\"ProtocolVersion\")',
+     'poll[\"ProtocolVersion\"]!.Value<int>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Matching.cs",
+     'poll.Value<int>(\"Found\")',
+     'poll[\"Found\"]!.Value<int>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Matching.cs",
+     'poll.Value<bool>(\"Done\")',
+     'poll[\"Done\"]!.Value<bool>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Matching.cs",
+     'poll.Value<int>(\"Looking\")',
+     'poll[\"Looking\"]!.Value<int>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Matching.cs",
+     'response.Value<int>(\"Looking\")',
+     'response[\"Looking\"]!.Value<int>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Matching.cs",
+     'response.Value<long>(\"ElapsedMs\")',
+     'response[\"ElapsedMs\"]!.Value<long>()'),
+    ("HarmonyProfiles/src/PBT.Client/UI/Matching.cs",
+     'response.Value<int>(\"Loaded\")',
+     'response[\"Loaded\"]!.Value<int>()'),
 ]
 for path, old, new in jtoken_migrations:
     replace(path, old, new)
+
+# Every keyed Newtonsoft lookup must use the indexer in the IL2CPP client.
+# JToken.Value<T>(object) binds to the unavailable Il2CppSystem.Object overload.
+pbt_client_root = root / "HarmonyProfiles/src/PBT.Client"
+remaining_keyed_values = []
+for source_file in pbt_client_root.rglob("*.cs"):
+    source_text = source_file.read_text(encoding="utf-8-sig")
+    if re.search(r"\.Value<[^>]+>\s*\(\s*[^)]", source_text):
+        remaining_keyed_values.append(str(source_file))
+assert not remaining_keyed_values, (
+    "SPT 5 PBT client still contains keyed JToken.Value<T>(key) calls: "
+    + ", ".join(remaining_keyed_values)
+)
 
 
 # SPT 5.0 IL2CPP contract fixes verified against the pinned GameLibs metadata.
