@@ -720,12 +720,13 @@ replace(
 # copy that could shadow EFT runtime assemblies.
 abps_project = root / "BotPlacementSystem/Client/acidphantasm-botplacementsystem.csproj"
 abps_text = abps_project.read_text(encoding="utf-8-sig")
-abps_text = re.sub(
+abps_text, removed = re.subn(
     r'\s*<Reference Include="Newtonsoft\.Json">.*?</Reference>',
     "",
     abps_text,
     flags=re.S
 )
+assert removed == 1, "Could not replace the old ABPS Newtonsoft reference"
 abps_newtonsoft = """  <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" ExcludeAssets="compile" />
     <Reference Include="Newtonsoft.Json">
@@ -737,6 +738,11 @@ abps_newtonsoft = """  <ItemGroup>
 abps_text, n = re.subn(r"</Project>", abps_newtonsoft + "</Project>", abps_text, count=1)
 assert n == 1, "Could not add SPT 5 Newtonsoft compile reference to ABPS client"
 abps_project.write_text(abps_text, encoding="utf-8")
+replace(
+    "BotPlacementSystem/Client/Plugin.cs",
+    "using BepInEx;",
+    "using System.Linq;\nusing BepInEx;"
+)
 replace(
     "BotPlacementSystem/Client/Plugin.cs",
     "        LogSource = Logger;",
