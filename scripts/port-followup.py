@@ -156,3 +156,65 @@ s, n = re.subn(r"_botSpawner\.Groups\.Add\(zone, side, botsGroup, true\);", "", 
 assert n == 1
 s = s.replace("List<BotOwner> botOwners = [];", "")
 p.write_text(s, encoding="utf-8")
+
+# Fix IL2CPP Harmony signatures identified by the SPT build analyzer.
+boss_progress = "BotPlacementSystem/Client/Patches/BossSpawnScenarioSpawnProgressPatch.cs"
+p = root / boss_progress
+s = p.read_text(encoding="utf-8-sig")
+s, n = re.subn(r"private static void PatchPrefix\([^\n]*\)", "private static void PatchPrefix(Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<BossLocationSpawn> bossWaves)", s)
+assert n == 1
+p.write_text(s, encoding="utf-8")
+
+zone_patch = "BotPlacementSystem/Client/Patches/TryToSpawnInZonePatch.cs"
+p = root / zone_patch
+s = p.read_text(encoding="utf-8-sig")
+if "using SPTushonka.Reflection.Il2Cpp;" not in s:
+    s = "using SPTushonka.Reflection.Il2Cpp;\n" + s
+s, n = re.subn(r"private static void PatchPrefix\(", "private static void PatchPrefixManaged(", s, count=1)
+assert n == 1
+wrapper = """private static void PatchPrefix(BotSpawner __instance, BotZone botZone, BotCreationData data, bool withCheckMinMax, bool newWave, ref Il2CppSystem.Collections.Generic.List<ISpawnPoint> pointsToSpawn, bool forcedSpawn)
+    {
+        if (pointsToSpawn != null) return;
+        List<ISpawnPoint> managedPoints = null;
+        PatchPrefixManaged(__instance, botZone, data, withCheckMinMax, newWave, ref managedPoints, forcedSpawn);
+        if (managedPoints != null) pointsToSpawn = managedPoints.ToIl2CppList();
+    }
+
+    """
+s = s.replace("private static void PatchPrefixManaged(", wrapper + "private static void PatchPrefixManaged(", 1)
+p.write_text(s, encoding="utf-8")
+
+# Match by argument position instead of the obsolete parameter names.
+p = root / "BotPlacementSystem/Client/Patches/IsPlayerEnemyPatch.cs"
+s = p.read_text(encoding="utf-8-sig")
+m = re.search(r"private static bool PatchPrefix\((.*?)\)\s*\{", s, re.S)
+assert m, "Expected hostility prefix"
+sig, n1 = re.subn(r"\bsource\b", "__0", m.group(1))
+sig, n2 = re.subn(r"\btarget\b", "__1", sig)
+assert n1 == n2 == 1
+s = s[:m.start()] + "private static bool PatchPrefix(" + sig + ")\n    {\n        var source = __0;\n        var target = __1;" + s[m.end():]
+p.write_text(s, encoding="utf-8")
+
+# Native fields are exposed as IL2CPP properties, so Harmony's ____field
+# injection cannot be used. Read/write the native state directly.
+p = root / "BotPlacementSystem/Client/Patches/NonWavesSpawnSystemPatch.cs"
+s = p.read_text(encoding="utf-8-sig")
+s, n = re.subn(r"private static bool PatchPrefix\(\s*NonWavesSpawnScenario __instance,.*?\)\s*\{", "private static bool PatchPrefix(NonWavesSpawnScenario __instance)\n    {", s, count=1, flags=re.S)
+assert n == 1
+aliases = {
+    "isActive": "_started", "isAtBotCap": "_maxWasReached",
+    "isInSpawnWindow": "_isSpawnTime", "nextWindowToggleTime": "_botSpawnTime",
+    "spawnAttemptInterval": "_botSpawnPeriodCheck", "lastSpawnAttemptTime": "_lastCheckTime",
+    "difficultyWeights": "_botDifficultiesWights",
+}
+for alias, field in aliases.items():
+    s, n = re.subn(r"^\s*ref var " + alias + r" = ref ____\w+;\s*$", "", s, count=1, flags=re.M)
+    assert n == 1, alias
+    s = re.sub(r"\b" + alias + r"\b", "__instance." + field, s)
+for field in ("botsController", "game", "location", "botDifficultiesWights", "wildTypesWeights", "groupScenario"):
+    s = re.sub(r"\b____" + field + r"\b", "__instance._" + field, s)
+s = s.replace("__instance._botSpawnTime.Equals(null) || __instance._botSpawnTime <=", "!__instance._botSpawnTime.HasValue || __instance._botSpawnTime.Value <=")
+s, n = re.subn(r"__instance\._botSpawnTime\s*=\s*(__instance\._game\.PastTime\s*\+\s*\(.*?\));", r"__instance._botSpawnTime = new Il2CppSystem.Nullable<float>(\1);", s, count=1, flags=re.S)
+assert n == 1
+assert "____" not in s
+p.write_text(s, encoding="utf-8")
