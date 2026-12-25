@@ -300,6 +300,20 @@ if os.environ.get("APBS_UPSTREAM_PREPORTED") == "1":
     assert n == 1, "Expected native APBS DataValidation pre-build target"
     project.write_text(project_text, encoding="utf-8")
 
+    # The upstream release archive target hard-codes a Windows 7-Zip path.
+    # This workflow creates its own cross-platform combined ZIP after all builds.
+    project_text = project.read_text(encoding="utf-8-sig")
+    project_text, n = re.subn(
+        r'\s*<Target Name="PostBuild" AfterTargets="PostBuildEvent".*?</Target>\s*',
+        "\n",
+        project_text,
+        count=1,
+        flags=re.S
+    )
+    assert n == 1, "Expected native APBS Windows-only post-build packaging target"
+    project.write_text(project_text, encoding="utf-8")
+
+
 
 
 # The SPT 5.0 APBS port removes the obsolete template-bound parameter from
