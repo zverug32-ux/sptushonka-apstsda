@@ -279,4 +279,44 @@ catch (Exception e)
     failures.Add("PBT PMC gear template resolution");
     Console.Error.WriteLine(e);
 }
+
+try
+{
+    var patchType = typeof(BotPlacementSystemServer.Patches.ScavRaidTimingPatch);
+    var instance = RuntimeHelpers.GetUninitializedObject(patchType);
+    var resolver = patchType.GetMethod(
+        "GetTargetMethod",
+        BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly
+    ) ?? throw new Exception("ABPS ScavRaidTimingPatch target resolver missing");
+    var target = (MethodBase?)resolver.Invoke(instance, null)
+        ?? throw new Exception("ABPS ScavRaidTimingPatch target method missing");
+    if (
+        target.DeclaringType?.FullName != "SPTarkov.Server.Core.Services.InRaid.LocationLifecycleService"
+        || target.Name != "StartLocalRaidAsync"
+    )
+        throw new Exception($"Unexpected ABPS Scav timing target: {target.DeclaringType?.FullName}.{target.Name}");
+
+    var postfix = patchType.GetMethod(
+        "Postfix",
+        BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly
+    ) ?? throw new Exception("ABPS ScavRaidTimingPatch.Postfix missing");
+    var parameters = postfix.GetParameters();
+    if (
+        parameters.Length != 2
+        || parameters[0].ParameterType != typeof(SPTarkov.Server.Core.Models.Eft.Match.StartLocalRaidRequestData)
+        || !parameters[1].ParameterType.IsByRef
+        || parameters[1].ParameterType.GetElementType() != typeof(Task<SPTarkov.Server.Core.Models.Eft.Match.StartLocalRaidResponseData>)
+    )
+        throw new Exception("ABPS ScavRaidTimingPatch postfix signature changed.");
+
+    var harmony = new Harmony("port.smoke.abps.scav-raid-timing");
+    harmony.Patch(target, postfix: new HarmonyMethod(postfix));
+    Console.WriteLine("PASS ABPS Scav raid timing patch: LocationLifecycleService.StartLocalRaidAsync postfix registered");
+}
+catch (Exception e)
+{
+    failures.Add("ABPS Scav raid timing patch");
+    Console.Error.WriteLine(e);
+}
+
 return failures.Count == 0 && count > 0 ? 0 : 1;

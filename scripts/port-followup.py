@@ -1318,6 +1318,21 @@ for source_file in pbt_client_root.rglob("*.cs"):
 # CheckDeadTargetHostilityRule returns the 4-byte BotHostilityStatus enum.
 cheater_roster = pbt_client_root / "Cheaters/CheaterRoster.cs"
 cheater_source = cheater_roster.read_text(encoding="utf-8-sig")
+
+# SPT 5 is 64-bit. Keep IL2CPP object identity as IntPtr instead of
+# narrowing native pointers through IntPtr.ToInt32(), which overflows.
+cheater_source, truce_groups_type_count = re.subn(
+    r"HashSet<int>(\s+truceGroups\b)",
+    r"HashSet<System.IntPtr>\1",
+    cheater_source,
+    count=1,
+)
+if truce_groups_type_count != 1:
+    raise RuntimeError(f"Expected one truceGroups HashSet<int>, migrated {truce_groups_type_count}")
+cheater_source, truce_pointer_count = re.subn(r"\.Pointer\.ToInt32\(\)", ".Pointer", cheater_source)
+if truce_pointer_count != 3:
+    raise RuntimeError(f"Expected three truce group pointer conversions, migrated {truce_pointer_count}")
+
 truce_pattern = (
     r"private static void TruceHostility\(\s*"
     r"BotGroupInnerHostilityData __0,\s*"
@@ -1532,6 +1547,36 @@ matching_source = matching_source.replace(
     bridge_methods + "    private static bool Create(TarkovApplication __instance",
     1,
 )
+
+# SPT 5 changed UpdateMatchingStatus from a string status to an enum stage.
+# Preserve the simulated-online wording by mapping the local start stage to
+# the corresponding server connection stage.
+old_rename = r"""    private static void Rename(ref string status)
+    {
+        if (simulating && !ours && !handedOver)
+        {
+            handedOver = true;
+            Plugin.Trace($"Matching guard: the game reported \"{status}\" during simulated matching, handing the screen over.");
+        }
+
+        if (onlineWording && status == "Local game starting...")
+            status = "Connecting to server";
+    }"""
+new_rename = r"""    private static void Rename(ref EFT.UI.Matchmaker.EMatchingStage stage)
+    {
+        if (simulating && !ours && !handedOver)
+        {
+            handedOver = true;
+            Plugin.Trace($"Matching guard: the game reported stage \"{stage}\" during simulated matching, handing the screen over.");
+        }
+
+        if (onlineWording && stage == EFT.UI.Matchmaker.EMatchingStage.LocalGameStarting)
+            stage = EFT.UI.Matchmaker.EMatchingStage.ServerConnecting;
+    }"""
+if old_rename not in matching_source:
+    raise RuntimeError("SPT 5 matching status rename source not found")
+matching_source = matching_source.replace(old_rename, new_rename, 1)
+
 matching_file.write_text(matching_source, encoding="utf-8")
 print("Migrated PBT matching hooks to the SPT 5 IL2CPP Task contract.")
 
@@ -2017,3 +2062,402 @@ new_profile = """    private static void ProfileShown(OtherPlayerProfileScreen _
 """
 s = s[:profile_start] + new_profile + s[profile_end:]
 hideout_visit.write_text(s, encoding="utf-8")
+
+
+# Restore Live-like Scav late entry on SPT 5.0. The old RaidTimeAdjustmentService
+# was removed from the SPT 5 API, so install an equivalent ABPS postfix on the
+# completed StartLocalRaidAsync response. It changes only player-Scav raids.
+replace(
+    "BotPlacementSystem/Server/Controllers/PmcSpawns.cs",
+    """        var mapMinMax = ModConfig.Config.PmcConfig.StartingPMCs.MapLimits[location];
+        var minPmcCount = mapMinMax.Min;
+        var maxPmcCount = mapMinMax.Max;
+        var generatedPmcCount = randomUtil.GetInt(minPmcCount, maxPmcCount);""",
+    """        if (!ModConfig.Config.PmcConfig.StartingPMCs.Enable || location.Contains("labyrinth"))
+        {
+            return startingPmcWaveInfo;
+        }
+
+        // The remaining-raid-time bands below determine the count. Do not index
+        // the legacy map-limit table here: SPT 5 adds maps that table does not know.
+        var generatedPmcCount = 0;"""
+)
+
+raid_timing_patch = root / "BotPlacementSystem/Server/Patches/ScavRaidTimingPatch.cs"
+raid_timing_patch.write_text(r"""using System.Globalization;
+using System.Reflection;
+using BotPlacementSystemServer.Controllers;
+using BotPlacementSystemServer.Globals;
+using HarmonyLib;
+using SPTarkov.Common.Models.Logging;
+using SPTarkov.DI.Annotations;
+using SPTarkov.Reflection.Patching;
+using SPTarkov.Server.Core.Helpers;
+using SPTarkov.Server.Core.Models.Eft.Common;
+using SPTarkov.Server.Core.Models.Eft.Match;
+using SPTarkov.Server.Core.Models.Enums;
+using SPTarkov.Server.Core.Services.InRaid;
+using SPTarkov.Server.Core.Utils;
+
+namespace BotPlacementSystemServer.Patches;
+
+[Injectable]
+public class ScavRaidTimingPatch : AbstractPatch
+{
+    private const double TrainArrivalDelayObservedSeconds = 90d;
+
+    private static PmcSpawns _pmcSpawns = null!;
+    private static ScavSpawns _scavSpawns = null!;
+    private static RandomUtil _randomUtil = null!;
+    private static WeightedRandomHelper _weightedRandomHelper = null!;
+    private static ISptLogger<ScavRaidTimingPatch> _logger = null!;
+
+    private static readonly Dictionary<string, double> CommonReductionWeights = new()
+    {
+        ["40"] = 2, ["42"] = 2, ["44"] = 2, ["46"] = 2, ["48"] = 2,
+        ["50"] = 2, ["52"] = 2, ["54"] = 2, ["56"] = 2, ["58"] = 2,
+        ["60"] = 2, ["62"] = 2, ["64"] = 2, ["66"] = 2, ["68"] = 2,
+        ["70"] = 1
+    };
+
+    private sealed record RaidTimingProfile(
+        double ReducedChancePercent,
+        Dictionary<string, double> ReductionPercentWeights
+    );
+
+    private static readonly RaidTimingProfile DefaultProfile = new(
+        95,
+        new Dictionary<string, double>
+        {
+            ["10"] = 1, ["20"] = 2, ["30"] = 5, ["40"] = 5,
+            ["50"] = 5, ["60"] = 2, ["70"] = 1
+        }
+    );
+
+    // These are the per-map SPT 4.1 scav timing defaults, retained as the
+    // baseline for SPT 5.0. Interchange always starts late, leaving about
+    // 12–24 minutes on its standard 40-minute raid.
+    private static readonly Dictionary<string, RaidTimingProfile> MapProfiles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["bigmap"] = new(100, CommonReductionWeights),
+        ["factory4_day"] = new(95, new Dictionary<string, double>
+        {
+            ["5"] = 2, ["20"] = 3, ["25"] = 3, ["30"] = 5,
+            ["40"] = 5, ["50"] = 5, ["60"] = 2, ["65"] = 2
+        }),
+        ["factory4_night"] = new(75, new Dictionary<string, double>
+        {
+            ["20"] = 4, ["30"] = 3, ["40"] = 3, ["60"] = 2, ["65"] = 2
+        }),
+        ["interchange"] = new(100, CommonReductionWeights),
+        ["rezervbase"] = new(95, new Dictionary<string, double>
+        {
+            ["20"] = 3, ["30"] = 3, ["40"] = 4, ["50"] = 4, ["60"] = 2
+        }),
+        ["laboratory"] = new(100, CommonReductionWeights),
+        ["lighthouse"] = new(100, CommonReductionWeights),
+        ["shoreline"] = new(100, CommonReductionWeights),
+        ["tarkovstreets"] = new(100, CommonReductionWeights),
+        ["woods"] = new(100, CommonReductionWeights),
+        ["sandbox"] = new(95, new Dictionary<string, double>
+        {
+            ["20"] = 3, ["30"] = 5, ["40"] = 5, ["50"] = 4, ["60"] = 1, ["65"] = 1
+        }),
+        ["sandbox_high"] = new(100, CommonReductionWeights)
+    };
+
+    public ScavRaidTimingPatch(
+        PmcSpawns pmcSpawns,
+        ScavSpawns scavSpawns,
+        RandomUtil randomUtil,
+        WeightedRandomHelper weightedRandomHelper,
+        ISptLogger<ScavRaidTimingPatch> logger)
+    {
+        _pmcSpawns = pmcSpawns;
+        _scavSpawns = scavSpawns;
+        _randomUtil = randomUtil;
+        _weightedRandomHelper = weightedRandomHelper;
+        _logger = logger;
+    }
+
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(
+            typeof(LocationLifecycleService),
+            nameof(LocationLifecycleService.StartLocalRaidAsync)
+        );
+    }
+
+    [PatchPostfix]
+    public static void Postfix(
+        StartLocalRaidRequestData request,
+        ref Task<StartLocalRaidResponseData> __result)
+    {
+        if (
+            request is null
+            || __result is null
+            || request.Transition is not null
+            || (
+                !string.Equals(request.PlayerSide, "savage", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(request.PlayerSide, "scav", StringComparison.OrdinalIgnoreCase)
+            )
+        )
+        {
+            return;
+        }
+
+        __result = ApplyScavRaidTimingAsync(__result, request);
+    }
+
+    private static async Task<StartLocalRaidResponseData> ApplyScavRaidTimingAsync(
+        Task<StartLocalRaidResponseData> original,
+        StartLocalRaidRequestData request)
+    {
+        var response = await original;
+        if (response.LocationLoot is not { } locationBase)
+        {
+            return response;
+        }
+
+        try
+        {
+            var locationName = (request.Location ?? locationBase.Id).ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(locationName))
+            {
+                return response;
+            }
+
+            var baseRaidMinutes = locationBase.EscapeTimeLimitPVE is > 0
+                ? locationBase.EscapeTimeLimitPVE.Value
+                : locationBase.EscapeTimeLimit;
+            if (baseRaidMinutes <= 1d)
+            {
+                return response;
+            }
+
+            var profile = GetMapProfile(locationName);
+            if (!_randomUtil.GetChance100(profile.ReducedChancePercent))
+            {
+                _logger.Debug($"[ABPS] Scav raid timing: {locationName} retained full raid duration.");
+                return response;
+            }
+
+            var reductionPercent = int.Parse(
+                _weightedRandomHelper.GetWeightedValue(profile.ReductionPercentWeights),
+                CultureInfo.InvariantCulture
+            );
+            var remainingRaidMinutes = Math.Max(
+                1d,
+                Math.Floor(baseRaidMinutes * (100d - reductionPercent) / 100d)
+            );
+            var elapsedSeconds = Math.Max(0d, (baseRaidMinutes - remainingRaidMinutes) * 60d);
+            if (elapsedSeconds <= 0d)
+            {
+                return response;
+            }
+
+            var remainingRaidSeconds = remainingRaidMinutes * 60d;
+            AdjustTrainExits(locationBase, baseRaidMinutes, remainingRaidMinutes, elapsedSeconds);
+
+            // The SPT 5 client builds GameTimer from the map's original raid
+            // duration and UnixDateTime. Shortening EscapeTimeLimit alone is
+            // ignored by the client timer (the previous test still showed 40:00).
+            // Model a raid already in progress: keep the full duration, but
+            // move the raid's Unix start timestamp back by the simulated elapsed time.
+            var elapsedWholeSeconds = (int)Math.Floor(elapsedSeconds);
+            locationBase.UnixDateTime = Math.Max(0L, locationBase.UnixDateTime - elapsedWholeSeconds);
+
+            // Preserve the full map duration for both standard and PvE timer readers.
+            locationBase.EscapeTimeLimit = baseRaidMinutes;
+            locationBase.EscapeTimeLimitPVE = (int)baseRaidMinutes;
+
+            locationBase.BotStart = Math.Max(0, locationBase.BotStart - elapsedWholeSeconds);
+            if (ModConfig.Config.ScavConfig.Waves.Enable)
+            {
+                locationBase.BotStop = Math.Max(
+                    0,
+                    (int)remainingRaidSeconds - ModConfig.Config.ScavConfig.Waves.StopSpawns
+                );
+            }
+            else
+            {
+                locationBase.BotStop = Math.Max(0, locationBase.BotStop - elapsedWholeSeconds);
+            }
+
+            var remainingPmcCount = -1;
+            var remainingScavWaveCount = -1;
+
+            // Match the old SPT/ABPS threshold: a very early entry should not
+            // rebuild the bot population. Once more than a minute has elapsed,
+            // regenerate the PMC population and the late-start Scav waves.
+            if (elapsedSeconds > 60d)
+            {
+                remainingPmcCount = AdjustBossAndPmcSpawns(
+                    locationBase,
+                    locationName,
+                    remainingRaidSeconds,
+                    elapsedSeconds
+                );
+                remainingScavWaveCount = AdjustScavWaves(
+                    locationBase,
+                    locationName,
+                    remainingRaidSeconds,
+                    elapsedSeconds
+                );
+            }
+
+            _logger.Info(
+                $"[ABPS] Scav late entry on {locationName}: reduced {reductionPercent}%, " +
+                $"elapsed {elapsedSeconds / 60d:0} min, remaining {remainingRaidMinutes:0} min, " +
+                $"map duration {baseRaidMinutes:0} min, raid UnixDateTime shifted to {locationBase.UnixDateTime}, " +
+                $"remaining PMCs {remainingPmcCount}, Scav waves {remainingScavWaveCount}."
+            );
+        }
+        catch (Exception ex)
+        {
+            // Timing must never prevent a raid from starting if another mod
+            // changes a map model or one of ABPS's spawn profiles.
+            _logger.Error($"[ABPS] Could not apply Scav late-entry timing: {ex}");
+        }
+
+        return response;
+    }
+
+    private static RaidTimingProfile GetMapProfile(string locationName)
+    {
+        if (MapProfiles.TryGetValue(locationName, out var profile))
+        {
+            return profile;
+        }
+
+        return locationName switch
+        {
+            "factory_event" => MapProfiles["factory4_day"],
+            "laboratory_dark" or "laboratory_event" => MapProfiles["laboratory"],
+            "lighthouse2" => MapProfiles["lighthouse"],
+            "sandbox_start" => MapProfiles["sandbox"],
+            _ => DefaultProfile
+        };
+    }
+
+    private static int AdjustBossAndPmcSpawns(
+        LocationBase locationBase,
+        string locationName,
+        double remainingRaidSeconds,
+        double elapsedSeconds)
+    {
+        var originalSpawns = locationBase.BossLocationSpawn ?? [];
+        var retainedBosses = originalSpawns
+            .Where(spawn => !IsPmc(spawn.BossName))
+            .Where(spawn => !spawn.Time.HasValue || spawn.Time.Value < 0d || spawn.Time.Value > elapsedSeconds)
+            .ToList();
+
+        foreach (var boss in retainedBosses)
+        {
+            if (boss.Time.HasValue && boss.Time.Value >= 0d)
+            {
+                boss.Time = Math.Max(1d, boss.Time.Value - elapsedSeconds);
+            }
+        }
+
+        var remainingPmcs = _pmcSpawns.GenerateScavRaidRemainingPmcs(locationName, remainingRaidSeconds);
+        locationBase.BossLocationSpawn = remainingPmcs.Concat(retainedBosses).ToList();
+
+        return remainingPmcs.Sum(spawn =>
+        {
+            var escorts = int.TryParse(
+                spawn.BossEscortAmount,
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out var count
+            ) ? count : 0;
+            return 1 + Math.Max(0, escorts);
+        });
+    }
+
+    private static int AdjustScavWaves(
+        LocationBase locationBase,
+        string locationName,
+        double remainingRaidSeconds,
+        double elapsedSeconds)
+    {
+        var lateStartWaves = _scavSpawns.GetLateStartMapData(locationName, remainingRaidSeconds);
+        if (lateStartWaves.Count > 0)
+        {
+            locationBase.Waves = lateStartWaves;
+            return lateStartWaves.Count;
+        }
+
+        // Maps not yet covered by ABPS use their native SPT waves. Remove
+        // waves that would already have fired and shift future waves forward.
+        var elapsedWholeSeconds = (int)Math.Floor(elapsedSeconds);
+        var remainingWaves = (locationBase.Waves ?? [])
+            .Where(wave => wave.TimeMax > elapsedSeconds)
+            .ToList();
+
+        foreach (var wave in remainingWaves)
+        {
+            wave.TimeMin = Math.Max(0, wave.TimeMin - elapsedWholeSeconds);
+            wave.TimeMax = Math.Max(0, wave.TimeMax - elapsedWholeSeconds);
+        }
+
+        locationBase.Waves = remainingWaves;
+        return remainingWaves.Count;
+    }
+
+    private static bool IsPmc(string? bossName)
+    {
+        return string.Equals(bossName, "pmcUSEC", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(bossName, "pmcBEAR", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void AdjustTrainExits(
+        LocationBase locationBase,
+        double baseRaidMinutes,
+        double remainingRaidMinutes,
+        double elapsedSeconds)
+    {
+        foreach (var exit in locationBase.Exits)
+        {
+            if (exit.PassageRequirement != RequirementState.Train)
+            {
+                continue;
+            }
+
+            var originalMinTime = exit.MinTimePVE ?? exit.MinTime ?? 0d;
+            var originalCount = exit.CountPVE ?? exit.Count ?? 0;
+            var originalExfiltrationTime = exit.ExfiltrationTimePVE ?? exit.ExfiltrationTime;
+            var earliestDepartureMinutes = (
+                originalMinTime + originalCount + originalExfiltrationTime + TrainArrivalDelayObservedSeconds
+            ) / 60d;
+            var latestRemainingAfterDeparture = baseRaidMinutes - earliestDepartureMinutes;
+
+            if (remainingRaidMinutes < latestRemainingAfterDeparture)
+            {
+                exit.Chance = 0d;
+                exit.ChancePVE = 0d;
+                continue;
+            }
+
+            if (exit.MinTime.HasValue)
+            {
+                exit.MinTime = Math.Max(0d, exit.MinTime.Value - elapsedSeconds);
+            }
+            if (exit.MaxTime.HasValue)
+            {
+                exit.MaxTime = Math.Max(0d, exit.MaxTime.Value - elapsedSeconds);
+            }
+            if (exit.MinTimePVE.HasValue)
+            {
+                exit.MinTimePVE = Math.Max(0d, exit.MinTimePVE.Value - elapsedSeconds);
+            }
+            if (exit.MaxTimePVE.HasValue)
+            {
+                exit.MaxTimePVE = Math.Max(0d, exit.MaxTimePVE.Value - elapsedSeconds);
+            }
+        }
+    }
+}
+""", encoding="utf-8")
+
+print("Installed SPT 5 Scav raid timing patch source:", raid_timing_patch)

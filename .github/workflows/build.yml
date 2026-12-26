@@ -60,10 +60,9 @@ jobs:
           git -C upstream/HarmonyProfiles apply "$GITHUB_WORKSPACE/patches/HarmonyProfiles.incremental.patch"
           git -C upstream/BotPlacementSystem apply "$GITHUB_WORKSPACE/patches/BotPlacementSystem.incremental.patch"
 
-      # SPT 5.0 removed RaidTimeAdjustmentService and RaidChanges entirely.
-      # These legacy patches cannot be registered on the new server. Preserve
-      # the upstream generators. Stock SPT 5.0 scav raids run their full
-      # length; custom shortened raids would need new timing integration.
+      # SPT 5.0 removed RaidTimeAdjustmentService and RaidChanges. The follow-up
+      # script installs a replacement ABPS postfix on StartLocalRaidAsync for
+      # late player-Scav entry; PMC raids keep their existing timing/generation.
       - name: Apply source API migrations
         run: APBS_UPSTREAM_PREPORTED=1 python3 scripts/port-followup.py
 
