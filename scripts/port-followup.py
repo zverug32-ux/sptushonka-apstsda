@@ -2259,12 +2259,18 @@ public class ScavRaidTimingPatch : AbstractPatch
             var remainingRaidSeconds = remainingRaidMinutes * 60d;
             AdjustTrainExits(locationBase, baseRaidMinutes, remainingRaidMinutes, elapsedSeconds);
 
-            // SPT 5 has separate PvE timer data. Set both fields so the client
-            // does not fall back to the original full-length PvE timer.
-            locationBase.EscapeTimeLimit = remainingRaidMinutes;
-            locationBase.EscapeTimeLimitPVE = (int)remainingRaidMinutes;
-
+            // The SPT 5 client builds GameTimer from the map's original raid
+            // duration and UnixDateTime. Shortening EscapeTimeLimit alone is
+            // ignored by the client timer (the previous test still showed 40:00).
+            // Model a raid already in progress: keep the full duration, but
+            // move the raid's Unix start timestamp back by the simulated elapsed time.
             var elapsedWholeSeconds = (int)Math.Floor(elapsedSeconds);
+            locationBase.UnixDateTime = Math.Max(0L, locationBase.UnixDateTime - elapsedWholeSeconds);
+
+            // Preserve the full map duration for both standard and PvE timer readers.
+            locationBase.EscapeTimeLimit = baseRaidMinutes;
+            locationBase.EscapeTimeLimitPVE = (int)baseRaidMinutes;
+
             locationBase.BotStart = Math.Max(0, locationBase.BotStart - elapsedWholeSeconds);
             if (ModConfig.Config.ScavConfig.Waves.Enable)
             {
@@ -2303,6 +2309,7 @@ public class ScavRaidTimingPatch : AbstractPatch
             _logger.Info(
                 $"[ABPS] Scav late entry on {locationName}: reduced {reductionPercent}%, " +
                 $"elapsed {elapsedSeconds / 60d:0} min, remaining {remainingRaidMinutes:0} min, " +
+                $"map duration {baseRaidMinutes:0} min, raid UnixDateTime shifted to {locationBase.UnixDateTime}, " +
                 $"remaining PMCs {remainingPmcCount}, Scav waves {remainingScavWaveCount}."
             );
         }
