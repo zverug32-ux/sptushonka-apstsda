@@ -2227,7 +2227,9 @@ public class ScavRaidTimingPatch : AbstractPatch
                 return response;
             }
 
-            var baseRaidMinutes = locationBase.EscapeTimeLimit;
+            var baseRaidMinutes = locationBase.EscapeTimeLimitPVE is > 0
+                ? locationBase.EscapeTimeLimitPVE.Value
+                : locationBase.EscapeTimeLimit;
             if (baseRaidMinutes <= 1d)
             {
                 return response;
@@ -2264,7 +2266,17 @@ public class ScavRaidTimingPatch : AbstractPatch
 
             var elapsedWholeSeconds = (int)Math.Floor(elapsedSeconds);
             locationBase.BotStart = Math.Max(0, locationBase.BotStart - elapsedWholeSeconds);
-            locationBase.BotStop = Math.Max(0, locationBase.BotStop - elapsedWholeSeconds);
+            if (ModConfig.Config.ScavConfig.Waves.Enable)
+            {
+                locationBase.BotStop = Math.Max(
+                    0,
+                    (int)remainingRaidSeconds - ModConfig.Config.ScavConfig.Waves.StopSpawns
+                );
+            }
+            else
+            {
+                locationBase.BotStop = Math.Max(0, locationBase.BotStop - elapsedWholeSeconds);
+            }
 
             var remainingPmcCount = -1;
             var remainingScavWaveCount = -1;
