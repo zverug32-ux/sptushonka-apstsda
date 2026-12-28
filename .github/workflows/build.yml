@@ -98,7 +98,7 @@ jobs:
           test -f "$client/acidphantasm-botplacementsystem.dll"
           test ! -f "$client/Newtonsoft.Json.dll"
           test -f "$server/Defaults/config.default.json"
-          python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); assert c["lateScavRaid"]["maxRemainingPmcs"] == 2 and not c["pmcConfig"]["waves"]["enable"]' "$server/Defaults/config.default.json"
+          python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); assert c["lateScavRaid"]["maxRemainingPmcs"] == 4 and c["lateScavRaid"]["survivorCapFraction"] == 0.25 and not c["pmcConfig"]["waves"]["enable"]' "$server/Defaults/config.default.json"
           (cd "$dist" && zip -qr "$GITHUB_WORKSPACE/abps-spt-5.0.0.zip" .)
           unzip -tq "$GITHUB_WORKSPACE/abps-spt-5.0.0.zip"
 
