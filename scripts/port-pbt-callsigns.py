@@ -1683,6 +1683,20 @@ s = s[:start] + """    internal static void Install(PBT.Client.PatchRouter harmo
 
     private static int revision;
     private static bool opening;
+    private static UnityEngine.UI.Image? sizedIcon;
+    private static UnityEngine.Vector3 originalIconScale;
+
+    private static void ResizeProfileIcon(EFT.Hideout.ComplementaryButton button)
+    {
+        var icon = button._icon;
+        if (icon == null) return;
+        if (sizedIcon != icon)
+        {
+            sizedIcon = icon;
+            originalIconScale = icon.rectTransform.localScale;
+        }
+        icon.rectTransform.localScale = originalIconScale * 0.8f;
+    }
 
     private static string ReadValue(object? value, string name)
     {
@@ -1730,6 +1744,7 @@ s = s[:start] + """    internal static void Install(PBT.Client.PatchRouter harmo
                 (Il2CppSystem.Action)(new Action(() => { })),
                 true, 0);
             button.SetUnlockStatus(true);
+            ResizeProfileIcon(button);
             button.gameObject.SetActive(true);
             Plugin.Trace("[PBT UI] Native killer profile button enabled: " + nickname);
         }
@@ -1783,6 +1798,67 @@ end = s.index("    private static int BeginSimulation()", start)
 s = s[:start] + """    private static string? visibleStage;
     private static TarkovApplication? visibleApp;
     private static long nextUiRefresh;
+    private static TMPro.TMP_Text? actualLoadingLabel;
+    private static string originalLoadingText = "";
+    private static string lastPaintedText = "";
+    private static bool russianLoadingLabel;
+
+    private static bool IsLootStatus(string value)
+    {
+        var text = value.ToLowerInvariant();
+        return (text.Contains("генерац") && text.Contains("лут"))
+            || (text.Contains("generat") && text.Contains("loot"));
+    }
+
+    private static string DisplayStage(string stage)
+    {
+        if (!russianLoadingLabel) return stage;
+        return stage switch
+        {
+            "Matching..." => "ПОИСК МАТЧА...",
+            "Looking for server..." => "ПОИСК СЕРВЕРА...",
+            "Preparing the game..." => "ПОДГОТОВКА ИГРЫ...",
+            "Awaiting server response..." => "ОЖИДАНИЕ ОТВЕТА СЕРВЕРА...",
+            _ => stage
+        };
+    }
+
+    // SPT 5 can leave the offline loading screen active while PBT waits.
+    // The string Matchmaker API does not necessarily own that screen.
+    // Select only the visible loot-status label, never a global text hook.
+    private static void PaintLoadingLabel(string stage)
+    {
+        if (actualLoadingLabel == null || !actualLoadingLabel.gameObject.activeInHierarchy)
+        {
+            actualLoadingLabel = null;
+            foreach (var label in UnityEngine.Resources.FindObjectsOfTypeAll<TMPro.TMP_Text>())
+            {
+                if (label == null || !label.isActiveAndEnabled || !label.gameObject.activeInHierarchy)
+                    continue;
+                if (!IsLootStatus(label.text ?? "")) continue;
+                actualLoadingLabel = label;
+                originalLoadingText = label.text;
+                russianLoadingLabel = originalLoadingText.Any(c => c >= 'А' && c <= 'я');
+                Plugin.Trace("[PBT UI] Direct loading label found: " + label.gameObject.name + " / " + originalLoadingText);
+                break;
+            }
+        }
+        if (actualLoadingLabel == null) return;
+        var current = actualLoadingLabel.text ?? "";
+        if (current != lastPaintedText) originalLoadingText = current;
+        lastPaintedText = DisplayStage(stage);
+        if (current != lastPaintedText) actualLoadingLabel.text = lastPaintedText;
+    }
+
+    private static void ReleaseLoadingLabel()
+    {
+        if (actualLoadingLabel != null && actualLoadingLabel.text == lastPaintedText)
+            actualLoadingLabel.text = originalLoadingText;
+        actualLoadingLabel = null;
+        originalLoadingText = lastPaintedText = "";
+    }
+
+    private static bool releaseLoadingLabel;
 
     private static void Rename(ref string __0)
     {
@@ -1795,18 +1871,27 @@ s = s[:start] + """    private static string? visibleStage;
     // Main-thread refresh: asynchronous queue continuations may not own Unity UI.
     internal static void TickStatus()
     {
+        if (releaseLoadingLabel || !simulating)
+        {
+            releaseLoadingLabel = false;
+            ReleaseLoadingLabel();
+        }
         if (!simulating || visibleApp == null || string.IsNullOrEmpty(visibleStage)) return;
         long now = Environment.TickCount64;
         if (now < nextUiRefresh) return;
         nextUiRefresh = now + 250;
         ours = true;
-        try { Status(visibleApp, visibleStage); }
+        try
+        {
+            Status(visibleApp, visibleStage);
+            PaintLoadingLabel(visibleStage);
+        }
         finally { ours = false; }
     }
 
 """ + s[end:]
-s = s.replace("        handedOver = false;\n        staleNoticed = false;", "        handedOver = false;\n        visibleStage = null;\n        visibleApp = null;\n        nextUiRefresh = 0;\n        staleNoticed = false;", 1)
-s = s.replace("        if (id == run)\n            simulating = false;", "        if (id == run)\n        {\n            simulating = false;\n            visibleStage = null;\n            visibleApp = null;\n        }", 1)
+s = s.replace("        handedOver = false;\n        staleNoticed = false;", "        handedOver = false;\n        visibleStage = null;\n        visibleApp = null;\n        releaseLoadingLabel = true;\n        nextUiRefresh = 0;\n        staleNoticed = false;", 1)
+s = s.replace("        if (id == run)\n            simulating = false;", "        if (id == run)\n        {\n            simulating = false;\n            visibleStage = null;\n            visibleApp = null;\n            releaseLoadingLabel = true;\n        }", 1)
 s = s.replace("        if (handedOver)\n            return;\n        ours = true;", "        if (handedOver)\n            return;\n        visibleApp = app;\n        visibleStage = text;\n        nextUiRefresh = 0;\n        ours = true;", 1)
 # Use the string overload only; avoid ambiguous reflection or enum overloads.
 start = s.index("    private static void InstallStatus(")
@@ -1824,6 +1909,10 @@ s = s[:start] + """    private static void InstallStatus(PBT.Client.PatchRouter 
     }
 
 """ + s[end:]
+# Show matching immediately while the server's first response is pending.
+needle = "        int id = BeginSimulation();\n        try\n        {\n            var response = JObject.Parse("
+assert s.count(needle) == 1, "Queue matching entry changed"
+s = s.replace(needle, "        int id = BeginSimulation();\n        Simulated(app, id, \"Matching...\");\n        try\n        {\n            var response = JObject.Parse(", 1)
 matching_file.write_text(s, encoding="utf-8")
 pbt_plugin = pbt_client_root / "Plugin.cs"
 s = pbt_plugin.read_text(encoding="utf-8-sig")
