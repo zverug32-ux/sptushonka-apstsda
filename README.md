@@ -1,6 +1,6 @@
-# ABPS standalone for SPT 5.0.0
+# ABPS V5 + PBT + Bot Callsigns for SPT 5.0.0
 
-This overlay builds Acid's Bot Placement System (ABPS) server and IL2CPP client only. It does not build, modify or bundle Acid's Progressive Bot System (APBS), PBT/Harmony Profiles or Bot Callsigns. Install the official SPT 5.0-compatible APBS independently if desired. Historic overlay archives are retained to preserve the original ABPS port.
+This overlay builds ABPS V5, the previously ported PBT/Harmony Profiles 2.0.1 and Bot Callsigns 3.0.0 from its SPT-5.0 branch. It does not build, modify or bundle Acid's Progressive Bot System (APBS). Install the official SPT 5.0-compatible APBS independently; PBT requires the compatible APBS API and metadata. Historic overlay archives are retained to preserve the original ABPS port.
 
 ## Raid behavior
 
@@ -27,12 +27,16 @@ This is a fragment, not a complete config. Upgrading the legacy stock 0–2 rang
 
 ## Build and installation
 
-Run the **ABPS standalone SPT 5.0.0 build** workflow. A successful build publishes the `abps-spt-5.0.0` artifact containing `abps-spt-5.0.0.zip`.
+Run the **ABPS V5 + PBT + Bot Callsigns for SPT 5.0.0** workflow. A successful build publishes the `abps-pbt-callsigns-spt-5.0.0` artifact containing `abps-pbt-callsigns-spt-5.0.0.zip`.
 
-Back up your SPT profile and ABPS config. Remove the old PBT server and client plugin folders if installed; the new archive does not remove existing files. Use the official APBS release separately instead of the old patched APBS package. Extract this archive into the SPT root (replace existing ABPS files).
+Back up your SPT profile and ABPS config. Replace the previous ABPS and PBT DLLs and Bot Callsigns name data; keep existing config and profile data backed up. Use the official APBS release separately instead of the old patched APBS package. Extract this archive into the SPT root (replace existing mod files).
 
 The smoke test checks the SPT server patch registration, timer/count bounds, adaptive population monotonicity, maximum starting PMC count, side detection and hostility initialization. A successful CI run is not proof of game behavior: verify the client timer, actual spawned bot count, and consecutive PMC/scav/PMC raids in-game.
 
 ## Runtime troubleshooting (v3)
 
 The client now asks the ABPS server for a shared raid plan and applies the duration at TarkovApplication.LocalGameSessionTime, then limits the cached PMC wave list and ABPS PMC spawning path. Both the server and client DLLs must be replaced. Look for `[ABPS raid v3]` in the server console and BepInEx/LogOutput.log. For a scav raid, expect client side detection, a plan request, client timer application and a wave count. Missing logs or a failed plan request mean the new runtime path has not been applied; check installation and report both logs. The actual IL2CPP runtime remains untested by CI.
+
+## PBT and Bot Callsigns
+
+PBT reuses the pinned port and existing compatibility migrations; it is not a new progression implementation. Bot Callsigns runs before PBT imports names and resolves SPT 5 `pmcusec`/`pmcbear` templates, with legacy fallback. APBS is supplied externally, so CI does not validate the exact separately installed official APBS assembly. In-game verification with that official version remains required.
