@@ -1,21 +1,33 @@
-# SPT 5.0.0 compatibility overlay
+# ABPS standalone for SPT 5.0.0
 
-This repository contains patch overlays for three existing SPT mods. It does not mirror their full upstream source trees; the GitHub Actions workflow checks out the pinned upstream revisions, applies the port patches, builds all projects against SPT 5.0 packages, and uploads a combined installable artifact.
+This overlay builds Acid's Bot Placement System (ABPS) server and IL2CPP client only. It does not build, modify or bundle Acid's Progressive Bot System (APBS), PBT/Harmony Profiles or Bot Callsigns. Install the official SPT 5.0-compatible APBS independently if desired. Historic overlay archives are retained to preserve the original ABPS port.
 
-## Mods
+## Raid behavior
 
-- **Harmony Profiles / PBT** — server and IL2CPP client.
-- **Acid's Bot Placement System (ABPS)** — server and IL2CPP client.
-- **Acid's Progressive Bot System (APBS)** — server.
+- PMC: normal full map duration, initial PMC population from ABPS map limits and ordinary PMC reinforcement waves (enabled by default).
+- Player scav: randomized late entry, normally 18–40% of the original map duration remaining (rounded to whole minutes, biased toward the lower end). Zero to two PMC survivors by default, individually spawned, and no new PMC waves.
+- Other bosses and allowed scav spawns are retained/adapted to the shortened raid. Unsupported locations and PMC raids are not modified by the late-entry patch. This simulates survivors, not a fully simulated preceding raid.
 
-## Build
+The new configuration is part of the ABPS server's `config.json`:
 
-Open the **Actions** tab and run **SPT 5.0.0 build**, or push a change to `main`. A successful run publishes the `spt-5.0.0-mods` artifact containing the three mods in their SPT folder layout.
+```json
+{
+  "lateScavRaid": {
+    "enable": true,
+    "minRemainingFraction": 0.18,
+    "maxRemainingFraction": 0.40,
+    "minRemainingPmcs": 0,
+    "maxRemainingPmcs": 2
+  }
+}
+```
 
-The build is not considered game-tested until the artifact is installed in a clean SPT 5.0.0 instance and the server/client logs are checked.
+This is a fragment, not a complete config. On first migration from an old ABPS config without the new section, standard PMC waves are enabled. All other existing normal PMC settings are preserved. Maps excluded by existing ABPS settings (e.g. Labyrinth) remain excluded.
 
-See [UPSTREAMS.md](UPSTREAMS.md) for the exact source revisions and [patches/](patches/) for the compatibility changes.
+## Build and installation
 
-## SPT 5.0 port status
+Run the **ABPS standalone SPT 5.0.0 build** workflow. A successful build publishes the `abps-spt-5.0.0` artifact containing `abps-spt-5.0.0.zip`.
 
-SPT 5.0.0 removed the server `RaidTimeAdjustmentService` and `RaidChanges` model. The build excludes ABPS's two legacy hooks targeting that service; its ordinary map wave generation and late-scav generation helpers remain in source. The [official SPT 5.0 server migration guide](https://wiki.sp-tushonka.com/modding/SPT_50_Modding/Porting_Server_Mods_41_to_50) confirms that stock scav raids now run their full length. The removed hooks are therefore unnecessary for stock SPT 5.0; interoperability with mods that reintroduce shortened scav raids is not yet implemented. In-game feature parity still needs testing. All five compilation steps run independently after patch application to expose remaining errors; packaging requires all five to succeed.
+Back up your SPT profile and ABPS config. Remove the old PBT server and client plugin folders if installed; the new archive does not remove existing files. Use the official APBS release separately instead of the old patched APBS package. Extract this archive into the SPT root (replace existing ABPS files).
+
+The smoke test checks the SPT server patch registration, timer/count bounds, side detection and hostility initialization. A successful CI run is not proof of game behavior: verify the client timer, actual spawned bot count, and consecutive PMC/scav/PMC raids in-game.
