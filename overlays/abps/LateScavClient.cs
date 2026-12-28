@@ -178,7 +178,7 @@ internal static class LateScavClient
 
     private static void LoadPlan(int minutes)
     {
-        if (_plan?.Enabled == true || (_plan != null && minutes == 0)) return;
+        if (_plan?.Enabled == true) return;
         try
         {
             var request = JsonSerializer.Serialize(new { minutes, location = "" });
@@ -196,7 +196,7 @@ internal static class LateScavClient
     internal static void LimitWaves(ref Il2CppReferenceArray<BossLocationSpawn> waves)
     {
         if (!_isScav || waves == null) return;
-        if (_plan == null) LoadPlan(0);
+        if (_plan == null || !_plan.Enabled) LoadPlan(0);
         if (_plan == null || !_plan.Enabled) return;
 
         try
