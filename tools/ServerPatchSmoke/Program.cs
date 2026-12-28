@@ -53,13 +53,35 @@ try
             if (minutes < Math.Max(1, Math.Round(full * .18)) || minutes > Math.Round(full * .40))
                 throw new Exception("Scav duration outside expected interval");
             times.Add(minutes);
-            var count = LateScavRaidPatch.RemainingPmcCount(config, random);
-            if (count < 0 || count > 2) throw new Exception("PMC count exceeds cap");
+            var count = LateScavRaidPatch.RemainingPmcCount(config, 14, minutes / full, random);
+            if (count < 0 || count > 4) throw new Exception("PMC count exceeds cap");
             seen.Add(count);
         }
     }
-    if (!seen.SetEquals(new[] { 0, 1, 2 }) || times.Count < 2)
+    if (!seen.SetEquals(new[] { 0, 1, 2, 3, 4 }) || times.Count < 2)
         throw new Exception("Scav raid randomization not observed");
+    if (LateScavRaidPatch.SurvivorCap(config, 6) != 2 ||
+        LateScavRaidPatch.SurvivorCap(config, 10) != 3 ||
+        LateScavRaidPatch.SurvivorCap(config, 14) != 4 ||
+        LateScavRaidPatch.SurvivorCap(config, 0) != 0)
+        throw new Exception("Adaptive survivor cap incorrect");
+    double Average(int capacity, double fraction)
+    {
+        var rng = new Random(9876);
+        return Enumerable.Range(0, 20000)
+            .Average(_ => LateScavRaidPatch.RemainingPmcCount(config, capacity, fraction, rng));
+    }
+    var smallLate = Average(6, .18);
+    var largeLate = Average(14, .18);
+    var smallEarly = Average(6, .40);
+    var largeEarly = Average(14, .40);
+    if (!(smallLate < largeLate && smallLate < smallEarly &&
+          largeLate < largeEarly && smallEarly < largeEarly))
+        throw new Exception("Survivor count does not increase with capacity and remaining time");
+    if (LateScavRaidPatch.RemainingPmcCount(config, 0, .4, random) != 0 ||
+        LateScavRaidPatch.RemainingPmcCount(config with { MaxRemainingPmcs = 0 }, 14, .4, random) != 0)
+        throw new Exception("Zero capacity / disabled survivors must stay zero");
+    Console.WriteLine($"PASS adaptive population: small late={smallLate:F2}, large late={largeLate:F2}, small early={smallEarly:F2}, large early={largeEarly:F2}");
     var target = AccessTools.Method(typeof(LocationLifecycleService), "StartLocalRaidAsync")
         ?? throw new Exception("SPT 5 raid lifecycle method missing");
     var postfix = AccessTools.Method(typeof(LateScavRaidPatch), "Postfix")
