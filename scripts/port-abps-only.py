@@ -392,7 +392,28 @@ s = s[:start] + """        generatedPmcCount = countOverride ?? (remainingRaidTi
 
 """ + s[end:]
 # The preceding random map count is redundant and can reject zero-sized ranges.
-s = s.replace("var generatedPmcCount = randomUtil.GetInt(minPmcCount, maxPmcCount);\n        var groupChance", "var generatedPmcCount = randomUtil.GetInt(minPmcCount, maxPmcCount);\n        var groupChance", 1)
 a = s.index("public List<BossLocationSpawn> GenerateScavRaidRemainingPmcs")
 s = s[:a] + s[a:].replace("var generatedPmcCount = randomUtil.GetInt(minPmcCount, maxPmcCount);", "var generatedPmcCount = 0;", 1)
+p.write_text(s, encoding="utf-8")
+
+# First migration enables waves for existing installs that used the old config.
+p = base / "Globals/ModConfig.cs"
+s = p.read_text(encoding="utf-8-sig")
+needle = "        if (ConfigHelper.IsJsonOutdated(rawConfig, rawDefaultConfig, Config))"
+assert s.count(needle) == 1
+s = s.replace(needle, """        using (var document = JsonDocument.Parse(rawConfig))
+        {
+            if (!document.RootElement.TryGetProperty("lateScavRaid", out _))
+                Config.PmcConfig.Waves.Enable = true;
+        }
+
+""" + needle)
+p.write_text(s, encoding="utf-8")
+
+# Include the first eligible wave (the old floor formula dropped it on short maps).
+p = base / "Controllers/PmcSpawns.cs"
+s = p.read_text(encoding="utf-8-sig")
+old = "var waveCount = Math.Floor((double) (((escapeTimeLimit * 60) - endWavesAtRemainingTime) - firstWaveTimer) / waveTimer);"
+assert s.count(old) == 1
+s = s.replace(old, "var waveCount = waveTimer > 0 ? Math.Max(0, 1 + Math.Floor(((escapeTimeLimit * 60) - endWavesAtRemainingTime - firstWaveTimer) / waveTimer)) : 0;")
 p.write_text(s, encoding="utf-8")
