@@ -40,3 +40,7 @@ The client now asks the ABPS server for a shared raid plan and applies the durat
 ## PBT and Bot Callsigns
 
 PBT reuses the pinned port and existing compatibility migrations; it is not a new progression implementation. Bot Callsigns runs before PBT imports names and resolves SPT 5 `pmcusec`/`pmcbear` templates, with legacy fallback. APBS is supplied externally, so CI does not validate the exact separately installed official APBS assembly. In-game verification with that official version remains required.
+
+## SAIN compatibility (PBT profile-only)
+
+PBT client no longer registers BTR hostility overrides, cheater AI/SAIN exclusion hooks, custom cheater brains or simulated combat freezes. Persistent profiles, names, progression, statistics, killer/death UI and passive raid observations remain. SAIN controls combat AI; ABPS V5 and Bot Callsigns are unchanged. Special PBT cheater behavior, truces, BTR protection and network freeze simulation are intentionally disabled. Test actual bot combat in-game; CI does not execute the game.
