@@ -31,3 +31,7 @@ Run the **ABPS standalone SPT 5.0.0 build** workflow. A successful build publish
 Back up your SPT profile and ABPS config. Remove the old PBT server and client plugin folders if installed; the new archive does not remove existing files. Use the official APBS release separately instead of the old patched APBS package. Extract this archive into the SPT root (replace existing ABPS files).
 
 The smoke test checks the SPT server patch registration, timer/count bounds, maximum starting PMC count, side detection and hostility initialization. A successful CI run is not proof of game behavior: verify the client timer, actual spawned bot count, and consecutive PMC/scav/PMC raids in-game.
+
+## Runtime troubleshooting (v3)
+
+The client now asks the ABPS server for a shared raid plan and applies the duration at TarkovApplication.LocalGameSessionTime, then limits the cached PMC wave list and ABPS PMC spawning path. Both the server and client DLLs must be replaced. Look for `[ABPS raid v3]` in the server console and BepInEx/LogOutput.log. For a scav raid, expect client side detection, a plan request, client timer application and a wave count. Missing logs or a failed plan request mean the new runtime path has not been applied; check installation and report both logs. The actual IL2CPP runtime remains untested by CI.
