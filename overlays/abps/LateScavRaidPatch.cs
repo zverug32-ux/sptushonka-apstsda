@@ -1,4 +1,8 @@
 using System.Reflection;
+using System.Collections.Concurrent;
+using System.Text.Json.Serialization;
+using SPTarkov.Server.Core.Models.Common;
+using SPTarkov.Server.Core.Models.Utils;
 using BotPlacementSystemServer.Controllers;
 using BotPlacementSystemServer.Globals;
 using BotPlacementSystemServer.Models;
@@ -17,6 +21,37 @@ namespace BotPlacementSystemServer.Patches;
 [Injectable]
 public class LateScavRaidPatch : AbstractPatch
 {
+    private static readonly ConcurrentDictionary<string, RaidPlan> Plans = new();
+
+    public sealed record RaidPlan(
+        [property: JsonPropertyName("enabled")] bool Enabled,
+        [property: JsonPropertyName("minutes")] int Minutes,
+        [property: JsonPropertyName("pmcs")] int Pmcs);
+
+    public sealed record RaidPlanRequest : IRequestData
+    {
+        [JsonPropertyName("minutes")] public int Minutes { get; set; }
+        [JsonPropertyName("location")] public string? Location { get; set; }
+    }
+
+    public static void ClearPlan(string session) => Plans.TryRemove(session, out _);
+
+    public static RaidPlan GetOrCreatePlan(string session, double fullMinutes, string? location)
+    {
+        var config = ModConfig.Config.LateScavRaid;
+        if (!config.Enable || fullMinutes < 2)
+            return new RaidPlan(false, 0, 0);
+        return Plans.GetOrAdd(session, _ =>
+        {
+            var pmcConfig = ModConfig.Config.PmcConfig;
+            var count = RemainingPmcCount(config, Random.Shared);
+            if (!pmcConfig.StartingPMCs.Enable ||
+                (string.Equals(location, "labyrinth", StringComparison.OrdinalIgnoreCase) && pmcConfig.StartingPMCs.MapLimits["labyrinth"].Max == 0))
+                count = 0;
+            return new RaidPlan(true, RemainingMinutes(fullMinutes, config, Random.Shared.NextDouble()), count);
+        });
+    }
+
     private static PmcSpawns _pmcs = null!;
     private static ScavSpawns _scavs = null!;
     private static ISptLogger<LateScavRaidPatch> _logger = null!;
@@ -32,10 +67,11 @@ public class LateScavRaidPatch : AbstractPatch
         AccessTools.Method(typeof(LocationLifecycleService), "StartLocalRaidAsync");
 
     [PatchPostfix]
-    public static void Postfix(StartLocalRaidRequestData __1, ref Task<StartLocalRaidResponseData> __result)
+    public static void Postfix(MongoId __0, StartLocalRaidRequestData __1, ref Task<StartLocalRaidResponseData> __result)
     {
+        _logger.Info($"[ABPS raid v3] Server start: side={__1.PlayerSide}, map={__1.Location}, lateEnabled={ModConfig.Config.LateScavRaid.Enable}");
         if (IsScav(__1.PlayerSide) && ModConfig.Config.LateScavRaid.Enable)
-            __result = AdjustAsync(__result, __1.Location);
+            __result = AdjustAsync(__result, __1.Location, __0.ToString());
     }
 
     public static bool IsScav(string? side) =>
@@ -63,7 +99,7 @@ public class LateScavRaidPatch : AbstractPatch
         string.Equals(wave.BossName, "pmcUSEC", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(wave.BossName, "pmcBEAR", StringComparison.OrdinalIgnoreCase);
 
-    private static async Task<StartLocalRaidResponseData> AdjustAsync(Task<StartLocalRaidResponseData> original, string? requestedLocation)
+    private static async Task<StartLocalRaidResponseData> AdjustAsync(Task<StartLocalRaidResponseData> original, string? requestedLocation, string session)
     {
         var result = await original.ConfigureAwait(false);
         var map = result.LocationLoot;
@@ -74,19 +110,15 @@ public class LateScavRaidPatch : AbstractPatch
         if (!ModConfig.Config.ScavConfig.StartingScavs.MaxBotSpawns.TryGetValue(location, out _))
             return result;
 
-        var config = ModConfig.Config.LateScavRaid;
         var pveTime = Convert.ToDouble(map.EscapeTimeLimitPVE);
         var fullMinutes = pveTime > 0 ? pveTime : Convert.ToDouble(map.EscapeTimeLimit);
-        var remaining = RemainingMinutes(fullMinutes, config, Random.Shared.NextDouble());
+        var plan = GetOrCreatePlan(session, fullMinutes, location);
+        var remaining = plan.Minutes;
         if (remaining <= 0) return result;
         var remainingSeconds = remaining * 60;
         var elapsedSeconds = Math.Max(0, fullMinutes * 60 - remainingSeconds);
 
-        var pmcConfig = ModConfig.Config.PmcConfig;
-        var count = RemainingPmcCount(config, Random.Shared);
-        if (!pmcConfig.StartingPMCs.Enable ||
-            (location == "labyrinth" && pmcConfig.StartingPMCs.MapLimits[location].Max == 0))
-            count = 0;
+        var count = plan.Pmcs;
 
         // Build replacement lists first. Keep other bosses; shift their absolute
         // raid times to the new timeline, preserving -1 and trigger-based entries.
