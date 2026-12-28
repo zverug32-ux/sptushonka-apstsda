@@ -1,0 +1,41 @@
+name: Publish tested SPT 5 release
+on:
+  push:
+    branches: ['release/v1.0.0-spt5']
+    paths: ['.github/workflows/publish-stable.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish exact tested UI Fix 2 artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/actions/runs/52289044258 --jq .head_sha)" = "d1766ef5cba1ca874a36902c033bddf5e3766e0a"
+          test "$(gh api repos/$GH_REPO/actions/runs/52289044258 --jq .conclusion)" = "success"
+          gh run download 52289044258 --name abps-pbt-callsigns-spt-5.0.0 --dir release
+          archive=release/abps-pbt-callsigns-spt-5.0.0.zip
+          unzip -tq "$archive"
+          sha256sum "$archive"
+          cat > release/notes.md <<'EOF'
+          Stable SPT 5.0.x bundle, based on the tested UI Fix 2 build (not UI Fix 3).
+
+          - ABPlacement V5: full starting PMC population, no PMC reinforcement waves, shortened randomized scav raids and map/time-dependent PMC survivors.
+          - PBT 2.0.1 port: persistent profiles and native killer profile button; combat AI overrides disabled for SAIN compatibility.
+          - Bot Callsigns 3.0.0 (SPT-5.0 branch).
+          - Official APBS is required separately and is not included or modified.
+
+          Extract the ZIP into the SPT root with the game and server closed. Back up profiles and mod configuration first. Replace existing mod DLLs.
+
+          Known limitation: the simulated matching wait can still display the loot-generation label. The profile button uses its original size. These are intentionally retained in this tested version.
+
+          CI build passed; user confirmed combat and profile access on SPT 5.0.1. No claim of comprehensive in-game testing.
+          EOF
+          gh release create v1.0.0-spt5 "$archive" --target "d1766ef5cba1ca874a36902c033bddf5e3766e0a" --title "SPT 5.0.x Stable — ABPS V5 + PBT + Bot Callsigns" --notes-file release/notes.md --latest
