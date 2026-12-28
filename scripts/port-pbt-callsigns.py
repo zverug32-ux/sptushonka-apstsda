@@ -1655,7 +1655,10 @@ print("PBT SAIN compatibility: no hostility, cheater brain, SAIN exclusions or c
 death_ui = pbt_client_root / "UI/DeathProfileUi.cs"
 s = death_ui.read_text(encoding="utf-8-sig")
 start = s.index("    internal static void Install(")
-end = s.index("    internal static bool CareerAccount", start)
+# Preserve the legacy implementation and its formatting helpers for the stats UI.
+# Only the new Install is called; the legacy dropdown hooks are never registered.
+s = s[:start] + s[start:].replace("    internal static void Install(", "    private static void LegacyInstall(", 1)
+end = start
 s = s[:start] + """    internal static void Install(PBT.Client.PatchRouter harmony)
     {
         foreach (var method in AccessTools.GetDeclaredMethods(typeof(SessionResultExitStatus))
