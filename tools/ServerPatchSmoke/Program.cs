@@ -94,4 +94,94 @@ catch (Exception e)
     failures.Add("Late scav raid");
     Console.Error.WriteLine(e);
 }
+try
+{
+    var metadataType = typeof(PBT.Server.PopulationStore).Assembly.GetType("PBT.Server.ModMetadata")
+        ?? throw new Exception("PBT mod metadata type missing");
+    var metadata = Activator.CreateInstance(metadataType)
+        ?? throw new Exception("PBT mod metadata could not be constructed");
+    var dependencies = metadataType.GetProperty("ModDependencies")?.GetValue(metadata) as System.Collections.IDictionary
+        ?? throw new Exception("PBT mod dependency metadata missing");
+    var apbsRange = dependencies["com.acidphantasm.progressivebotsystem"]?.ToString();
+    if (apbsRange is null || !apbsRange.Contains("<3.1.0", StringComparison.Ordinal))
+        throw new Exception($"PBT loader dependency does not admit APBS 3.0.x: {apbsRange}");
+    Console.WriteLine("PASS PBT APBS loader dependency metadata: APBS 3.0.x accepted");
+}
+catch (Exception e)
+{
+    failures.Add("PBT APBS loader dependency metadata");
+    Console.Error.WriteLine(e);
+}
+
+try
+{
+    var resolver = typeof(PBT.Server.PopulationStore).GetMethod("ResolveNamePool", BindingFlags.Static | BindingFlags.NonPublic)
+        ?? throw new Exception("PBT name pool resolver missing");
+    var pbtBotTable = new SPTarkov.Server.Core.Models.Spt.Tables.BotTable
+    {
+        Types = new Dictionary<string, SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?>
+        {
+            ["pmcusec"] = new() { FirstNames = ["USEC_TEST_NAME"] },
+            ["pmcbear"] = new() { FirstNames = ["BEAR_TEST_NAME"] }
+        },
+        Base = null!,
+        Core = null!
+    };
+    var usec = (SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?)resolver.Invoke(null, [pbtBotTable, "Usec"]);
+    var bear = (SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?)resolver.Invoke(null, [pbtBotTable, "Bear"]);
+    if (usec?.FirstNames.Single() != "USEC_TEST_NAME" || bear?.FirstNames.Single() != "BEAR_TEST_NAME")
+        throw new Exception("PBT resolved the wrong SPT 5 PMC name pools.");
+
+    var legacyTable = new SPTarkov.Server.Core.Models.Spt.Tables.BotTable
+    {
+        Types = new Dictionary<string, SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?>
+        {
+            ["usec"] = new() { FirstNames = ["LEGACY_USEC"] },
+            ["bear"] = new() { FirstNames = ["LEGACY_BEAR"] }
+        },
+        Base = null!,
+        Core = null!
+    };
+    var legacyUsec = (SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?)resolver.Invoke(null, [legacyTable, "Usec"]);
+    var legacyBear = (SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?)resolver.Invoke(null, [legacyTable, "Bear"]);
+    if (legacyUsec?.FirstNames.Single() != "LEGACY_USEC" || legacyBear?.FirstNames.Single() != "LEGACY_BEAR")
+        throw new Exception("PBT legacy name pool fallback failed.");
+    Console.WriteLine("PASS PBT name pool resolution: SPT 5.0 pmcusec/pmcbear and legacy usec/bear");
+}
+catch (Exception e)
+{
+    failures.Add("PBT name pool resolution");
+    Console.Error.WriteLine(e);
+}
+
+try
+{
+    var resolver = typeof(PBT.Server.PopulationStore).GetMethod("ResolvePmcTemplate", BindingFlags.Static | BindingFlags.NonPublic)
+        ?? throw new Exception("PBT PMC gear template resolver missing");
+    var currentTypes = new Dictionary<string, SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?>
+    {
+        ["pmcusec"] = new() { FirstNames = ["USEC_GEAR_TEMPLATE"] },
+        ["pmcbear"] = new() { FirstNames = ["BEAR_GEAR_TEMPLATE"] }
+    };
+    var usec = (SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?)resolver.Invoke(null, [currentTypes, "Usec"]);
+    var bear = (SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?)resolver.Invoke(null, [currentTypes, "Bear"]);
+    if (usec?.FirstNames.Single() != "USEC_GEAR_TEMPLATE" || bear?.FirstNames.Single() != "BEAR_GEAR_TEMPLATE")
+        throw new Exception("PBT did not resolve SPT 5 PMC gear templates.");
+
+    var legacyTypes = new Dictionary<string, SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?>
+    {
+        ["usec"] = new() { FirstNames = ["LEGACY_USEC_GEAR"] },
+        ["bear"] = new() { FirstNames = ["LEGACY_BEAR_GEAR"] }
+    };
+    var legacyUsec = (SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?)resolver.Invoke(null, [legacyTypes, "Usec"]);
+    var legacyBear = (SPTarkov.Server.Core.Models.Eft.Common.Tables.BotType?)resolver.Invoke(null, [legacyTypes, "Bear"]);
+    if (legacyUsec?.FirstNames.Single() != "LEGACY_USEC_GEAR" || legacyBear?.FirstNames.Single() != "LEGACY_BEAR_GEAR")
+        throw new Exception("PBT legacy PMC gear template fallback failed.");
+    Console.WriteLine("PASS PBT PMC gear template resolution: SPT 5 pmcusec/pmcbear and legacy fallback");
+}
+catch (Exception e)
+{
+    failures.Add("PBT PMC gear template resolution");
+    Console.Error.WriteLine(e);
+}
 return failures.Count == 0 ? 0 : 1;
