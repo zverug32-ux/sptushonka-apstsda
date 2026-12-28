@@ -1648,3 +1648,184 @@ for relative, signature in [
     text = text[:begin+1] + "\n        // SAIN compatibility: never register global hostility prefixes.\n" + text[end:]
     p.write_text(text, encoding="utf-8")
 print("PBT SAIN compatibility: no hostility, cheater brain, SAIN exclusions or connection freeze hooks installed.")
+
+
+# SPT 5 death screen: use the actual native profile button, not the old
+# report dropdown's managed FieldInfo/IDictionary contract.
+death_ui = pbt_client_root / "UI/DeathProfileUi.cs"
+s = death_ui.read_text(encoding="utf-8-sig")
+start = s.index("    internal static void Install(")
+end = s.index("    internal static bool CareerAccount", start)
+s = s[:start] + """    internal static void Install(PBT.Client.PatchRouter harmony)
+    {
+        foreach (var method in AccessTools.GetDeclaredMethods(typeof(SessionResultExitStatus))
+            .Where(m => m.Name == "Show" || m.Name == "ShowAggressor" || m.Name == "ApplyGameOverSaveStatus"))
+        {
+            try
+            {
+                harmony.Patch(method, postfix: new HarmonyMethod(typeof(DeathProfileUi), nameof(ShowNativeProfile)) { priority = Priority.Last });
+                Plugin.Trace("[PBT UI] Native killer button hook: " + method.Name);
+            }
+            catch (Exception ex) { Plugin.Report("[PBT UI] Death hook unavailable: " + method.Name + ": " + ex.Message); }
+        }
+        // Optional stats rendering must never prevent the native profile button.
+        try
+        {
+            var lifetime = AccessTools.Method(typeof(OverallStatsPanel), "SetOverallLifetime", Type.EmptyTypes);
+            if (lifetime != null)
+                harmony.Patch(lifetime, postfix: new HarmonyMethod(typeof(DeathProfileUi), nameof(LifetimeShown)));
+        }
+        catch (Exception ex) { Plugin.Report("[PBT UI] Lifetime display unavailable: " + ex.Message); }
+    }
+
+    private static int revision;
+    private static bool opening;
+
+    private static string ReadValue(object? value, string name)
+    {
+        if (value == null) return "";
+        try
+        {
+            var type = value.GetType();
+            return (AccessTools.Property(type, name)?.GetValue(value)
+                ?? AccessTools.Field(type, name)?.GetValue(value))?.ToString() ?? "";
+        }
+        catch { return ""; }
+    }
+
+    private static void ShowNativeProfile(SessionResultExitStatus __instance)
+    {
+        try
+        {
+            if (__instance._exitStatus != ExitStatus.Killed) return;
+            var button = __instance._showProfileButton;
+            if (button == null) return;
+            object? aggressor = __instance._gameOverAggressor;
+            if (aggressor == null || string.IsNullOrEmpty(ReadValue(aggressor, "Name")))
+                aggressor = __instance._activeProfile?.EftStats?.Aggressor;
+            var side = ReadValue(aggressor, "Side");
+            var account = ReadValue(aggressor, "AccountId");
+            var runtime = ReadValue(aggressor, "ProfileId");
+            var nickname = ReadValue(aggressor, "Name");
+            if (!side.Equals("Bear", StringComparison.OrdinalIgnoreCase) &&
+                !side.Equals("Usec", StringComparison.OrdinalIgnoreCase))
+            {
+                // Capture is from this raid only. Do not expose a profile for a known scav.
+                if (!string.IsNullOrEmpty(side) || string.IsNullOrEmpty(Plugin.KillerAccount)) return;
+            }
+            if (string.IsNullOrEmpty(account) && (string.IsNullOrEmpty(runtime) || runtime == Plugin.KillerProfileId))
+                account = Plugin.KillerAccount;
+            if (string.IsNullOrEmpty(runtime)) runtime = Plugin.KillerProfileId;
+            if (string.IsNullOrEmpty(account) && string.IsNullOrEmpty(runtime) && string.IsNullOrEmpty(nickname))
+                return;
+            int current = ++revision;
+            opening = false;
+            button.gameObject.SetActive(true);
+            button.Show(
+                (Il2CppSystem.Action<bool>)(new Action<bool>(_ => OpenNativeProfile(button, current, account, runtime, nickname, side))),
+                (Il2CppSystem.Action<UnityEngine.EventSystems.PointerEventData>)(new Action<UnityEngine.EventSystems.PointerEventData>(_ => { })),
+                (Il2CppSystem.Action)(new Action(() => { })),
+                true, 0);
+            button.SetUnlockStatus(true);
+            button.gameObject.SetActive(true);
+            Plugin.Trace("[PBT UI] Native killer profile button enabled: " + nickname);
+        }
+        catch (Exception ex) { Plugin.Report("[PBT UI] Native killer button failed: " + ex); }
+    }
+
+    private static async void OpenNativeProfile(EFT.Hideout.ComplementaryButton button, int current, string account, string runtime, string nickname, string side)
+    {
+        if (opening || current != revision) return;
+        opening = true;
+        try
+        {
+            await Plugin.WaitForKillerUpload();
+            var payload = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                AccountId = account, RuntimeProfileId = runtime, Nickname = nickname, Side = side
+            });
+            var response = await SPTushonka.Common.Http.RequestHandler.PostJsonAsync("/pbt/killer/resolve", payload);
+            using var json = System.Text.Json.JsonDocument.Parse(response);
+            string? target = null;
+            if (json.RootElement.TryGetProperty("AccountId", out var aid) &&
+                aid.ValueKind != System.Text.Json.JsonValueKind.Null)
+                target = aid.ToString();
+            if (string.IsNullOrWhiteSpace(target) && long.TryParse(account, out var fallback) && fallback > 0)
+                target = account;
+            if (button == null || current != revision || !button.gameObject.activeInHierarchy) return;
+            if (string.IsNullOrWhiteSpace(target))
+            {
+                Plugin.Report("[PBT UI] Killer account could not be resolved.");
+                return;
+            }
+            await EFT.UI.ItemUiContext.Instance.ShowPlayerProfileScreen(target, EItemViewType.OtherPlayerProfileSimple);
+        }
+        catch (Exception ex) { Plugin.Report("[PBT UI] Native killer profile open failed: " + ex); }
+        finally { if (current == revision) opening = false; }
+    }
+
+""" + s[end:]
+# Preserve the old report dropdown class for source compatibility, but never
+# instantiate it or call its failing reflection contract.
+if "using EFT.InventoryLogic;" not in s:
+    s = "using EFT.InventoryLogic;\n" + s
+death_ui.write_text(s, encoding="utf-8")
+
+# Match status is display-only. Retain the current simulated stage while the
+# server is matching, even when the offline loader emits an early loot status.
+matching_file = pbt_client_root / "UI/Matching.cs"
+s = matching_file.read_text(encoding="utf-8-sig")
+start = s.index("    private static void Rename(")
+end = s.index("    private static int BeginSimulation()", start)
+s = s[:start] + """    private static string? visibleStage;
+    private static TarkovApplication? visibleApp;
+    private static long nextUiRefresh;
+
+    private static void Rename(ref string __0)
+    {
+        if (simulating && !ours && !string.IsNullOrEmpty(visibleStage))
+            __0 = visibleStage;
+        else if (onlineWording && __0 == "Local game starting...")
+            __0 = "Connecting to server";
+    }
+
+    // Main-thread refresh: asynchronous queue continuations may not own Unity UI.
+    internal static void TickStatus()
+    {
+        if (!simulating || visibleApp == null || string.IsNullOrEmpty(visibleStage)) return;
+        long now = Environment.TickCount64;
+        if (now < nextUiRefresh) return;
+        nextUiRefresh = now + 250;
+        ours = true;
+        try { Status(visibleApp, visibleStage); }
+        finally { ours = false; }
+    }
+
+""" + s[end:]
+s = s.replace("        handedOver = false;\n        staleNoticed = false;", "        handedOver = false;\n        visibleStage = null;\n        visibleApp = null;\n        nextUiRefresh = 0;\n        staleNoticed = false;", 1)
+s = s.replace("        if (id == run)\n            simulating = false;", "        if (id == run)\n        {\n            simulating = false;\n            visibleStage = null;\n            visibleApp = null;\n        }", 1)
+s = s.replace("        if (handedOver)\n            return;\n        ours = true;", "        if (handedOver)\n            return;\n        visibleApp = app;\n        visibleStage = text;\n        nextUiRefresh = 0;\n        ours = true;", 1)
+# Use the string overload only; avoid ambiguous reflection or enum overloads.
+start = s.index("    private static void InstallStatus(")
+end = s.index("    private static string? visibleStage;", start)
+s = s[:start] + """    private static void InstallStatus(PBT.Client.PatchRouter harmony)
+    {
+        var methods = AccessTools.GetDeclaredMethods(typeof(EFT.UI.Matchmaker.MatchmakerPlayersController))
+            .Where(m => m.Name == "UpdateMatchingStatus" && m.GetParameters().Length > 0
+                && m.GetParameters()[0].ParameterType == typeof(string));
+        foreach (var method in methods)
+        {
+            try { harmony.Patch(method, prefix: new HarmonyMethod(typeof(Matching), nameof(Rename))); }
+            catch (Exception ex) { Plugin.Report("[PBT UI] Matching text hook unavailable: " + ex.Message); }
+        }
+    }
+
+""" + s[end:]
+matching_file.write_text(s, encoding="utf-8")
+pbt_plugin = pbt_client_root / "Plugin.cs"
+s = pbt_plugin.read_text(encoding="utf-8-sig")
+needle = "            MapIndicators.Tick();"
+assert s.count(needle) == 1
+s = s.replace(needle, "            Matching.TickStatus();\n" + needle)
+pbt_plugin.write_text(s, encoding="utf-8")
+print("PBT UI: native killer profile button and simulated matching status refresh; combat hooks stay disabled.")
