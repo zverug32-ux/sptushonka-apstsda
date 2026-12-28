@@ -448,3 +448,45 @@ s = s.replace(needle, """        var hadPmcWaves = Config.PmcConfig.Waves.Enable
         Config.PmcConfig.Waves.Enable = false;
         if (ConfigHelper.IsJsonOutdated(rawConfig, rawDefaultConfig, Config) || hadPmcWaves)""")
 p.write_text(s, encoding="utf-8")
+
+# Both native client and server consume one raid plan. The old server response
+# alone did not control the actual IL2CPP game timer on every local raid.
+copyfile("overlays/abps/LateScavClient.cs", root / "BotPlacementSystem/Client/Patches/LateScavClient.cs")
+p = base / "Routers/StaticRouters.cs"
+s = p.read_text(encoding="utf-8-sig")
+s = "using BotPlacementSystemServer.Patches;\n" + s
+needle = '            new RouteAction<BossTrackingStats>("/botplacementsystem/save",'
+assert s.count(needle) == 1
+s = s.replace(needle, """            new RouteAction<LateScavRaidPatch.RaidPlanRequest>("/botplacementsystem/raid/plan",
+                async (url, info, sessionId, output, token) =>
+                {
+                    var plan = LateScavRaidPatch.GetOrCreatePlan(sessionId.ToString(), info.Minutes, info.Location);
+                    _logger.Info($"[ABPS raid v3] Client plan request: {info.Minutes} minutes -> {plan.Minutes}, PMC cap={plan.Pmcs}, enabled={plan.Enabled}");
+                    return _jsonUtil.Serialize(plan);
+                }),
+""" + needle)
+needle = "_raidLifecycleService.RaidEnded();"
+assert s.count(needle) == 1
+s = s.replace(needle, needle + "\n                        LateScavRaidPatch.ClearPlan(sessionID.ToString());")
+p.write_text(s, encoding="utf-8")
+
+replace("BotPlacementSystem/Client/Plugin.cs",
+        "LogSource = Logger;",
+        'LogSource = Logger;\n        LateScavClient.Install();')
+replace("BotPlacementSystem/Client/Patches/BossSpawnScenarioSpawnProgressPatch.cs",
+        "private static void PatchPrefix(Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<BossLocationSpawn> bossWaves)\n    {",
+        "private static void PatchPrefix(ref Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<BossLocationSpawn> bossWaves)\n    {\n        LateScavClient.LimitWaves(ref bossWaves);")
+# The existing ABPS PMC spawning prefix is a second hard guard. Put it after
+# finding a valid point and checking cancellation, immediately before spawn.
+p = root / "BotPlacementSystem/Client/Patches/PmcSpawnHookPatch.cs"
+s = p.read_text(encoding="utf-8-sig")
+needle = "PmcGroupSpawner.StartSpawnPmcGroup("
+assert s.count(needle) == 1
+s = s.replace(needle, """if (!LateScavClient.AllowPmcSpawn(1 + wave.EscortCount))
+                    {
+                        __result = true;
+                        return false;
+                    }
+
+                    """ + needle)
+p.write_text(s, encoding="utf-8")
