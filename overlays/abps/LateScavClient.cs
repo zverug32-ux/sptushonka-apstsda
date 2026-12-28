@@ -75,19 +75,7 @@ internal static class LateScavClient
             _isScav = IsScav(__instance);
             if (!_isScav || __0 < 2) return;
 
-            if (_plan == null)
-            {
-                try
-                {
-                    var request = JsonSerializer.Serialize(new { minutes = __0, location = "" });
-                    var response = RequestHandler.PostJson("/botplacementsystem/raid/plan", request);
-                    _plan = JsonSerializer.Deserialize<RaidPlan>(response);
-                }
-                catch (Exception ex)
-                {
-                    Plugin.LogSource.LogError("[ABPS raid v3] Server plan request failed: " + ex);
-                }
-            }
+            LoadPlan(__0);
 
             // Do not guess if the matching server DLL is missing or the server
             // explicitly disabled late raids. Report that instead.
@@ -106,12 +94,28 @@ internal static class LateScavClient
         }
     }
 
+    private static void LoadPlan(int minutes)
+    {
+        if (_plan?.Enabled == true || (_plan != null && minutes == 0)) return;
+        try
+        {
+            var request = JsonSerializer.Serialize(new { minutes, location = "" });
+            var response = RequestHandler.PostJson("/botplacementsystem/raid/plan", request);
+            _plan = JsonSerializer.Deserialize<RaidPlan>(response);
+        }
+        catch (Exception ex)
+        {
+            Plugin.LogSource.LogError("[ABPS raid v3] Server plan request failed: " + ex);
+        }
+    }
+
     // Invoked before the game's boss wave scheduler processes the cached map.
     // Count escorts as PMCs and keep all non-PMC bosses.
     internal static void LimitWaves(ref Il2CppReferenceArray<BossLocationSpawn> waves)
     {
-        if (!_isScav || _plan == null || !_plan.Enabled || waves == null)
-            return;
+        if (!_isScav || waves == null) return;
+        if (_plan == null) LoadPlan(0);
+        if (_plan == null || !_plan.Enabled) return;
 
         try
         {
