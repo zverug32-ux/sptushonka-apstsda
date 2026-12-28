@@ -355,14 +355,11 @@ public sealed record LateScavRaidConfig
 }
 """)
 
-# Enable standard PMC waves for new configurations, preserving existing user settings.
-replace("BotPlacementSystem/Server/Models/AbpsConfig.cs",
-        "Waves = new WaveConfig\n        {\n            Enable = false,",
-        "Waves = new WaveConfig\n        {\n            Enable = true,")
+# Disable PMC reinforcements: all PMCs are placed at the start of a normal raid.
 default = base / "Defaults/config.default.json"
 data = json.loads(default.read_text(encoding="utf-8-sig"))
 data["lateScavRaid"] = {"enable": True, "minRemainingFraction": 0.18, "maxRemainingFraction": 0.40, "minRemainingPmcs": 0, "maxRemainingPmcs": 2}
-data["pmcConfig"]["waves"]["enable"] = True
+data["pmcConfig"]["waves"]["enable"] = False
 default.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 # Reuse upstream PMC generation, but pass a strict raid-local population count.
@@ -396,24 +393,58 @@ a = s.index("public List<BossLocationSpawn> GenerateScavRaidRemainingPmcs")
 s = s[:a] + s[a:].replace("var generatedPmcCount = randomUtil.GetInt(minPmcCount, maxPmcCount);", "var generatedPmcCount = 0;", 1)
 p.write_text(s, encoding="utf-8")
 
-# First migration enables waves for existing installs that used the old config.
+# Never generate PMC reinforcement waves, regardless of an old config's flag.
+# Use the actual map MaxPlayers (including the human PMC), with the configured
+# ABPS maximum as fallback if the map has no usable maximum.
+p = base / "Controllers/PmcSpawns.cs"
+s = p.read_text(encoding="utf-8-sig")
+old = "GetCustomMapData(string location, double escapeTimeLimit)"
+assert s.count(old) == 1
+s = s.replace(old, "GetCustomMapData(string location, double escapeTimeLimit, int mapMaxPlayers)")
+old = "return GetConfigValueForLocation(location, escapeTimeLimit);"
+assert s.count(old) == 1
+s = s.replace(old, "return GetConfigValueForLocation(location, escapeTimeLimit, mapMaxPlayers);")
+old = "GetConfigValueForLocation(string location, double escapeTimeLimit)"
+assert s.count(old) == 1
+s = s.replace(old, "GetConfigValueForLocation(string location, double escapeTimeLimit, int mapMaxPlayers)")
+old = "pmcSpawnInfo.AddRange(GenerateStartingPmcWaves(location));"
+assert s.count(old) == 1
+s = s.replace(old, "pmcSpawnInfo.AddRange(GenerateStartingPmcWaves(location, mapMaxPlayers));")
+start = s.index("        var canGenerateWaves =")
+end = s.index("        return pmcSpawnInfo;", start)
+s = s[:start] + s[end:]
+old = "private List<BossLocationSpawn> GenerateStartingPmcWaves(string location)"
+assert s.count(old) == 1
+s = s.replace(old, """public static int GetStartingPmcCount(int mapMaxPlayers, int configuredMax)
+    {
+        return mapMaxPlayers > 0 ? Math.Max(0, mapMaxPlayers - 1) : Math.Max(0, configuredMax);
+    }
+
+    private List<BossLocationSpawn> GenerateStartingPmcWaves(string location, int mapMaxPlayers)""")
+old = "var generatedPmcCount = randomUtil.GetInt(minPmcCount, maxPmcCount);"
+assert s.count(old) == 1
+s = s.replace(old, "var generatedPmcCount = GetStartingPmcCount(mapMaxPlayers, maxPmcCount);")
+# Keep the deliberately excluded Labyrinth map excluded by default.
+s = s.replace("var generatedPmcCount = GetStartingPmcCount(mapMaxPlayers, maxPmcCount);",
+              "var generatedPmcCount = location == \"labyrinth\" && maxPmcCount == 0 ? 0 : GetStartingPmcCount(mapMaxPlayers, maxPmcCount);")
+# Initial PMC population is not limited by the ordinary active-bot cap.
+s = s.replace("var ignoreMaxBotCaps = ModConfig.Config.PmcConfig.StartingPMCs.IgnoreMaxBotCaps;", "var ignoreMaxBotCaps = true;", 1)
+p.write_text(s, encoding="utf-8")
+
+p = base / "Controllers/MapSpawns.cs"
+s = p.read_text(encoding="utf-8-sig")
+pattern = r"(pmcSpawns\.GetCustomMapData\(\s*(?:map|location),\s*_locationData\[actualKey\]\.Base\.EscapeTimeLimit(?:\.GetValueOrDefault\(\))?)(\s*\))"
+s, n = re.subn(pattern, r"\1, Convert.ToInt32(_locationData[actualKey].Base.MaxPlayers)\2", s)
+assert n == 2, f"Expected two PMC map generation calls, found {n}"
+p.write_text(s, encoding="utf-8")
+
+# Normalize stale configurations at startup as well as fresh defaults. The
+# generator itself ignores the reinforcement flag, including after a web reload.
 p = base / "Globals/ModConfig.cs"
 s = p.read_text(encoding="utf-8-sig")
 needle = "        if (ConfigHelper.IsJsonOutdated(rawConfig, rawDefaultConfig, Config))"
 assert s.count(needle) == 1
-s = s.replace(needle, """        using (var document = JsonDocument.Parse(rawConfig))
-        {
-            if (!document.RootElement.TryGetProperty("lateScavRaid", out _))
-                Config.PmcConfig.Waves.Enable = true;
-        }
-
-""" + needle)
-p.write_text(s, encoding="utf-8")
-
-# Include the first eligible wave (the old floor formula dropped it on short maps).
-p = base / "Controllers/PmcSpawns.cs"
-s = p.read_text(encoding="utf-8-sig")
-old = "var waveCount = Math.Floor((double) (((escapeTimeLimit * 60) - endWavesAtRemainingTime) - firstWaveTimer) / waveTimer);"
-assert s.count(old) == 1
-s = s.replace(old, "var waveCount = waveTimer > 0 ? Math.Max(0, 1 + Math.Floor(((escapeTimeLimit * 60) - endWavesAtRemainingTime - firstWaveTimer) / waveTimer)) : 0;")
+s = s.replace(needle, """        var hadPmcWaves = Config.PmcConfig.Waves.Enable;
+        Config.PmcConfig.Waves.Enable = false;
+        if (ConfigHelper.IsJsonOutdated(rawConfig, rawDefaultConfig, Config) || hadPmcWaves)""")
 p.write_text(s, encoding="utf-8")
