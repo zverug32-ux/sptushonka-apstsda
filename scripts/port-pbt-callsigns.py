@@ -1612,11 +1612,11 @@ pbt_plugin = root / "HarmonyProfiles/src/PBT.Client/Plugin.cs"
 s = pbt_plugin.read_text(encoding="utf-8-sig")
 for old, new in [
     ("BtrGuard.Install(harmony);",
-     'Logger.LogInfo("[PBT SAIN compat] BTR hostility hooks disabled.");'),
+     'log?.LogInfo("[PBT SAIN compat] BTR hostility hooks disabled.");'),
     ("CheaterRoster.Install(harmony, Config);",
-     'Logger.LogInfo("[PBT SAIN compat] Cheater AI and SAIN exclusion hooks disabled.");'),
+     'log?.LogInfo("[PBT SAIN compat] Cheater AI and SAIN exclusion hooks disabled.");'),
     ("RegisterCheaterBrain();",
-     'Logger.LogInfo("[PBT SAIN compat] Custom cheater brain not registered.");'),
+     'log?.LogInfo("[PBT SAIN compat] Custom cheater brain not registered.");'),
     ("CheaterRoster.BrainInstalled = true;",
      "CheaterRoster.BrainInstalled = false;"),
     ("CheaterRoster.RaidStarted(raidId);",
@@ -1624,7 +1624,7 @@ for old, new in [
     ("CheaterRoster.Tick();",
      '// SAIN owns AI; no per-frame cheater movement/targeting.'),
     ("Connection.Install(harmony);",
-     'Logger.LogInfo("[PBT SAIN compat] Connection combat/freeze hooks disabled.");'),
+     'log?.LogInfo("[PBT SAIN compat] Connection combat/freeze hooks disabled.");'),
     ("Connection.Tick();",
      '// No simulated combat freeze.'),
     ("Connection.Allowed = !headless;",
