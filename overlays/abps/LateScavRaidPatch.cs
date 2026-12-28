@@ -39,8 +39,9 @@ public class LateScavRaidPatch : AbstractPatch
     public static RaidPlan GetOrCreatePlan(string session, double fullMinutes, string? location)
     {
         var config = ModConfig.Config.LateScavRaid;
-        if (!config.Enable || fullMinutes < 2)
-            return new RaidPlan(false, 0, 0);
+        if (!config.Enable) return new RaidPlan(false, 0, 0);
+        if (Plans.TryGetValue(session, out var existing)) return existing;
+        if (fullMinutes < 2) return new RaidPlan(false, 0, 0);
         return Plans.GetOrAdd(session, _ =>
         {
             var pmcConfig = ModConfig.Config.PmcConfig;
