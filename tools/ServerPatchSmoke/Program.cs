@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 using BotPlacementSystemServer.Models;
+using BotPlacementSystemServer.Controllers;
 using BotPlacementSystemServer.Patches;
 using SPTarkov.Server.Core.Services.InRaid;
 
@@ -31,6 +32,11 @@ catch (Exception e)
 
 try
 {
+    if (PmcSpawns.GetStartingPmcCount(14, 8) != 13 ||
+        PmcSpawns.GetStartingPmcCount(6, 9) != 5 ||
+        PmcSpawns.GetStartingPmcCount(1, 8) != 0 ||
+        PmcSpawns.GetStartingPmcCount(0, 8) != 8)
+        throw new Exception("PMC starting population must fill map capacity minus the player");
     var config = new LateScavRaidConfig();
     if (!LateScavRaidPatch.IsScav("Savage") || !LateScavRaidPatch.IsScav("scav") ||
         LateScavRaidPatch.IsScav("pmc") || LateScavRaidPatch.IsScav("usec") ||
@@ -59,7 +65,7 @@ try
     var postfix = AccessTools.Method(typeof(LateScavRaidPatch), "Postfix")
         ?? throw new Exception("Late scav postfix missing");
     new Harmony("abps.smoke.latescav").Patch(target, postfix: new HarmonyMethod(postfix));
-    Console.WriteLine("PASS late scav side detection, random timer bounds, PMC cap and Harmony registration");
+    Console.WriteLine("PASS starting PMC capacity, late scav side detection, random timer bounds, PMC cap and Harmony registration");
 }
 catch (Exception e)
 {
