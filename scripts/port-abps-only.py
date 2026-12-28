@@ -465,9 +465,9 @@ s = s.replace(needle, """            new RouteAction<LateScavRaidPatch.RaidPlanR
                     return _jsonUtil.Serialize(plan);
                 }),
 """ + needle)
-needle = "_raidLifecycleService.RaidEnded();"
+needle = "if (!_raidLifecycleService.CacheRebuilt && !string.IsNullOrEmpty(_raidLifecycleService.CurrentMap))"
 assert s.count(needle) == 1
-s = s.replace(needle, needle + "\n                        LateScavRaidPatch.ClearPlan(sessionID.ToString());")
+s = s.replace(needle, "LateScavRaidPatch.ClearPlan(sessionID.ToString());\n                    " + needle)
 p.write_text(s, encoding="utf-8")
 
 replace("BotPlacementSystem/Client/Plugin.cs",
