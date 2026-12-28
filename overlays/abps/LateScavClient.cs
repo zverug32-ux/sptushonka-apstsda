@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using EFT;
+using Comfort.Common;
 using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using SPTushonka.Common.Http;
@@ -17,6 +18,7 @@ internal static class LateScavClient
     private static bool _isScav;
     private static RaidPlan _plan;
     private static int _scheduled;
+    private static GameTimer _activeTimer;
     private static readonly MethodInfo ProfileMethod =
         AccessTools.Method(typeof(TarkovApplication), "GetProfileForLocalGame");
 
@@ -29,6 +31,9 @@ internal static class LateScavClient
 
     internal static void Install()
     {
+        // Install independently of the earlier TimeSpan-returning hook:
+        // IL2CPP may reject that hook or bypass it when creating the local game.
+        InstallActualTimer();
         try
         {
             var harmony = new Harmony("com.acidphantasm.botplacementsystem.latescav.v3");
@@ -46,6 +51,82 @@ internal static class LateScavClient
         }
     }
 
+    private static void InstallActualTimer()
+    {
+        var harmony = new Harmony("com.acidphantasm.botplacementsystem.actualtimer.v4");
+        try
+        {
+            var start = AccessTools.Method(typeof(GameTimer), "Start");
+            if (start == null) throw new MissingMethodException("GameTimer.Start");
+            harmony.Patch(start, postfix: new HarmonyMethod(typeof(LateScavClient), nameof(OnTimerStarted)));
+            Plugin.LogSource.LogInfo("[ABPS timer v4] GameTimer.Start hook installed");
+        }
+        catch (Exception ex)
+        {
+            Plugin.LogSource.LogError("[ABPS timer v4] Timer start hook failed: " + ex);
+        }
+        try
+        {
+            var started = AccessTools.Method(typeof(GameWorld), nameof(GameWorld.OnGameStarted));
+            if (started == null) throw new MissingMethodException("GameWorld.OnGameStarted");
+            harmony.Patch(started, postfix: new HarmonyMethod(typeof(LateScavClient), nameof(OnWorldStarted)));
+            Plugin.LogSource.LogInfo("[ABPS timer v4] World start verification hook installed");
+        }
+        catch (Exception ex)
+        {
+            Plugin.LogSource.LogError("[ABPS timer v4] World start hook failed: " + ex);
+        }
+    }
+
+    private static void OnTimerStarted(GameTimer __instance)
+    {
+        _activeTimer = __instance;
+        ApplyActualTimer(__instance, Singleton<GameWorld>.Instance, "GameTimer.Start");
+    }
+
+    private static void OnWorldStarted(GameWorld __instance)
+    {
+        if (_activeTimer != null)
+            ApplyActualTimer(_activeTimer, __instance, "GameWorld.OnGameStarted");
+    }
+
+    private static void ApplyActualTimer(GameTimer timer, GameWorld world, string source)
+    {
+        try
+        {
+            if (timer == null || !timer.SessionTime.HasValue) return;
+            var profile = world?.MainPlayer?.Profile;
+            // Prefer the actual loaded player's side. Never shorten a PMC raid.
+            var scav = profile?.Info != null ? profile.Info.Side == EPlayerSide.Savage : _isScav;
+            var before = timer.SessionTime.Value.TotalMinutes;
+            Plugin.LogSource.LogInfo($"[ABPS timer v4] {source}: scav={scav}, session={before:F2} min");
+            if (!scav || before < 2) return;
+
+            // Prefer the already chosen server plan; never roll a second time
+            // against a timer the server has already shortened.
+            if (_plan == null || !_plan.Enabled) LoadPlan(0);
+            if (_plan == null || !_plan.Enabled)
+                LoadPlan((int)Math.Round(before));
+            if (_plan == null || !_plan.Enabled || _plan.Minutes <= 0) return;
+
+            if (before <= _plan.Minutes + 0.01)
+            {
+                Plugin.LogSource.LogInfo($"[ABPS timer v4] Duration already {before:F2} min; no change needed");
+                return;
+            }
+
+            // This changes the real game's session time and recalculates its
+            // escape deadline, rather than only overriding a HUD value.
+            timer.ChangeSessionTime(Il2CppSystem.TimeSpan.FromMinutes(_plan.Minutes));
+            var after = timer.SessionTime.HasValue ? timer.SessionTime.Value.TotalMinutes : -1;
+            Plugin.LogSource.LogInfo($"[ABPS timer v4] Actual timer: {before:F2} -> {after:F2} min (plan {_plan.Minutes})");
+        }
+        catch (Exception ex)
+        {
+            Plugin.LogSource.LogError("[ABPS timer v4] Could not apply actual timer: " + ex);
+        }
+    }
+
     private static bool IsScav(TarkovApplication app)
     {
         var profile = ProfileMethod?.Invoke(app, null) as Profile;
@@ -55,6 +136,7 @@ internal static class LateScavClient
     private static void BeginRaid(TarkovApplication __instance)
     {
         _plan = null;
+        _activeTimer = null;
         _scheduled = 0;
         _isScav = false;
         try
