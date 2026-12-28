@@ -1,4 +1,4 @@
-name: SPT 5.0.0 build
+name: ABPS V5 + PBT + Bot Callsigns for SPT 5.0.0
 
 on:
   push:
@@ -23,49 +23,37 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: Fetch pinned upstream sources
+      - name: Fetch pinned ABPS, PBT and Bot Callsigns sources
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p upstream
-          git clone https://github.com/harmonyzt/Harmony_Profiles.git upstream/HarmonyProfiles
-          git -C upstream/HarmonyProfiles checkout --detach ae529da81f5280a37fd02e5afba6a93567e89d06
           git clone https://github.com/acidphantasm/botplacementsystem-csharp.git upstream/BotPlacementSystem
           git -C upstream/BotPlacementSystem checkout --detach 8cd7f40c6d7237aa45f7bcff55aa6498357c3c3a
-          git clone https://github.com/acidphantasm/progressivebotsystem-csharp.git upstream/ProgressiveBotSystem
-          git -C upstream/ProgressiveBotSystem checkout --detach c2dab96a505c54aee3515762d5516d312cc0ee50
+          git clone https://github.com/harmonyzt/Harmony_Profiles.git upstream/HarmonyProfiles
+          git -C upstream/HarmonyProfiles checkout --detach ae529da81f5280a37fd02e5afba6a93567e89d06
           git clone https://github.com/harmonyzt/BotCallsigns.git upstream/BotCallsigns
           git -C upstream/BotCallsigns checkout --detach 5a8392d8008cc9f9ced57cde428409d86da5ff11
 
-      - name: Decode and apply SPT 5.0.0 patches
+      - name: Apply pinned port patches
         shell: bash
         run: |
           set -euo pipefail
           test "$(find patches/chunks-v3 -maxdepth 1 -name '*.b64' | wc -l)" -eq 34
           cat patches/chunks-v3/*.b64 | tr -d '\r\n ' | base64 --decode > /tmp/patches.tar.gz
           tar -xzf /tmp/patches.tar.gz -C patches
-          git -C upstream/HarmonyProfiles apply --check "$GITHUB_WORKSPACE/patches/HarmonyProfiles.patch"
           git -C upstream/BotPlacementSystem apply --check "$GITHUB_WORKSPACE/patches/BotPlacementSystem.patch"
-          git -C upstream/HarmonyProfiles apply "$GITHUB_WORKSPACE/patches/HarmonyProfiles.patch"
           git -C upstream/BotPlacementSystem apply "$GITHUB_WORKSPACE/patches/BotPlacementSystem.patch"
-
-      - name: Apply SPT 5 compatibility follow-up patches
-        shell: bash
-        run: |
-          set -euo pipefail
           base64 --decode patches/incremental-v2/all.b64 > /tmp/incremental-v2.tar.gz
           tar -xzf /tmp/incremental-v2.tar.gz -C patches
-          git -C upstream/HarmonyProfiles apply --check "$GITHUB_WORKSPACE/patches/HarmonyProfiles.incremental.patch"
           git -C upstream/BotPlacementSystem apply --check "$GITHUB_WORKSPACE/patches/BotPlacementSystem.incremental.patch"
-          git -C upstream/HarmonyProfiles apply "$GITHUB_WORKSPACE/patches/HarmonyProfiles.incremental.patch"
           git -C upstream/BotPlacementSystem apply "$GITHUB_WORKSPACE/patches/BotPlacementSystem.incremental.patch"
-
-      # SPT 5.0 removed RaidTimeAdjustmentService and RaidChanges entirely.
-      # These legacy patches cannot be registered on the new server. Preserve
-      # the upstream generators. Stock SPT 5.0 scav raids run their full
-      # length; custom shortened raids would need new timing integration.
-      - name: Apply source API migrations
-        run: APBS_UPSTREAM_PREPORTED=1 python3 scripts/port-followup.py
+          git -C upstream/HarmonyProfiles apply --check "$GITHUB_WORKSPACE/patches/HarmonyProfiles.patch"
+          git -C upstream/HarmonyProfiles apply "$GITHUB_WORKSPACE/patches/HarmonyProfiles.patch"
+          git -C upstream/HarmonyProfiles apply --check "$GITHUB_WORKSPACE/patches/HarmonyProfiles.incremental.patch"
+          git -C upstream/HarmonyProfiles apply "$GITHUB_WORKSPACE/patches/HarmonyProfiles.incremental.patch"
+          python3 scripts/port-pbt-callsigns.py
+          python3 scripts/port-abps-only.py
 
       - name: Exclude obsolete server raid-time hooks
         id: port_ready
@@ -117,12 +105,6 @@ jobs:
           test ! -f upstream/HarmonyProfiles/src/PBT.Client/bin/Release/net10.0/Newtonsoft.Json.dll
           test ! -f upstream/BotPlacementSystem/Client/bin/Release/net10.0/Newtonsoft.Json.dll
 
-      - name: Restore and build APBS server
-        if: ${{ !cancelled() && steps.port_ready.outcome == 'success' }}
-        run: |
-          dotnet restore upstream/ProgressiveBotSystem/acidphantasm-progressivebotsystem.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
-          dotnet build upstream/ProgressiveBotSystem/acidphantasm-progressivebotsystem.csproj --configuration Release --no-restore
-
       - name: Restore and build Bot Callsigns
         run: |
           dotnet restore upstream/BotCallsigns/BotCallsigns.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
@@ -133,52 +115,40 @@ jobs:
           dotnet restore tools/BotCallsignsSmoke/BotCallsignsSmoke.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
           dotnet run --project tools/BotCallsignsSmoke/BotCallsignsSmoke.csproj --configuration Release --no-restore
 
-      - name: Smoke test server patches and ABPS hostility initialization
+      - name: Smoke test ABPS and PBT server contracts
         run: |
           dotnet restore tools/ServerPatchSmoke/ServerPatchSmoke.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
           dotnet run --project tools/ServerPatchSmoke/ServerPatchSmoke.csproj --configuration Release --no-restore
 
-      - name: Assemble combined SPT mod package
+      - name: Assemble ABPS, PBT and Bot Callsigns package
         shell: bash
         run: |
           set -euo pipefail
           dist="$GITHUB_WORKSPACE/dist"
-          mkdir -p "$dist/SPT_Runtime/user/mods/PBT"
-          mkdir -p "$dist/SPT_Runtime/user/mods/acidphantasm-botplacementsystem"
-          mkdir -p "$dist/SPT_Runtime/user/mods/acidphantasm-progressivebotsystem"
-          mkdir -p "$dist/SPT_Runtime/user/mods/BotCallsigns"
-          mkdir -p "$dist/BepInEx/plugins/PBT"
-          mkdir -p "$dist/BepInEx/plugins/acidphantasm-botplacementsystem"
-
+          server="$dist/SPT_Runtime/user/mods/acidphantasm-botplacementsystem"
+          client="$dist/BepInEx/plugins/acidphantasm-botplacementsystem"
+          mkdir -p "$server" "$client"
+          cp -a upstream/BotPlacementSystem/Server/bin/Release/acidphantasm-botplacementsystem/. "$server/"
+          cp -a upstream/BotPlacementSystem/Server/Defaults "$server/"
+          cp -a upstream/BotPlacementSystem/Server/wwwroot "$server/" 2>/dev/null || true
+          cp upstream/BotPlacementSystem/Server/LICENSE "$server/" 2>/dev/null || true
+          cp upstream/BotPlacementSystem/Client/bin/Release/net10.0/acidphantasm-botplacementsystem.dll "$client/"
+          if test -f upstream/BotPlacementSystem/Client/LICENSE; then
+            cp upstream/BotPlacementSystem/Client/LICENSE "$client/"
+          elif test -f upstream/BotPlacementSystem/LICENSE; then
+            cp upstream/BotPlacementSystem/LICENSE "$client/"
+          fi
+          test -f "$server/acidphantasm-botplacementsystem.dll"
+          test -f "$client/acidphantasm-botplacementsystem.dll"
+          test ! -f "$client/Newtonsoft.Json.dll"
+          test -f "$server/Defaults/config.default.json"
+          python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); assert c["lateScavRaid"]["maxRemainingPmcs"] == 4 and c["lateScavRaid"]["survivorCapFraction"] == 0.25 and not c["pmcConfig"]["waves"]["enable"]' "$server/Defaults/config.default.json"
+          mkdir -p "$dist/SPT_Runtime/user/mods/PBT" "$dist/BepInEx/plugins/PBT" "$dist/SPT_Runtime/user/mods/BotCallsigns"
           cp -a upstream/HarmonyProfiles/src/PBT.Server/bin/Release/net10.0/. "$dist/SPT_Runtime/user/mods/PBT/"
           cp -a upstream/HarmonyProfiles/src/PBT.Server/wwwroot "$dist/SPT_Runtime/user/mods/PBT/" 2>/dev/null || true
           cp upstream/HarmonyProfiles/src/PBT.Client/bin/Release/net10.0/PBT.Client.dll "$dist/BepInEx/plugins/PBT/"
-
-          cp -a upstream/BotPlacementSystem/Server/bin/Release/acidphantasm-botplacementsystem/. "$dist/SPT_Runtime/user/mods/acidphantasm-botplacementsystem/"
-          cp -a upstream/BotPlacementSystem/Server/Defaults "$dist/SPT_Runtime/user/mods/acidphantasm-botplacementsystem/" 2>/dev/null || true
-          cp -a upstream/BotPlacementSystem/Server/wwwroot "$dist/SPT_Runtime/user/mods/acidphantasm-botplacementsystem/" 2>/dev/null || true
-          cp upstream/BotPlacementSystem/Server/LICENSE "$dist/SPT_Runtime/user/mods/acidphantasm-botplacementsystem/" 2>/dev/null || true
-          cp upstream/BotPlacementSystem/Client/bin/Release/net10.0/acidphantasm-botplacementsystem.dll "$dist/BepInEx/plugins/acidphantasm-botplacementsystem/"
-          if test -f upstream/BotPlacementSystem/Client/LICENSE; then
-            cp upstream/BotPlacementSystem/Client/LICENSE "$dist/BepInEx/plugins/acidphantasm-botplacementsystem/"
-          elif test -f upstream/BotPlacementSystem/LICENSE; then
-            cp upstream/BotPlacementSystem/LICENSE "$dist/BepInEx/plugins/acidphantasm-botplacementsystem/"
-          fi
-
-          apbs_dll="$(find upstream/ProgressiveBotSystem/bin/Release -type f -name 'acidphantasm-progressivebotsystem.dll' -print -quit)"
-          test -n "$apbs_dll"
-          apbs_out="$(dirname "$apbs_dll")"
-          cp -a "$apbs_out"/. "$dist/SPT_Runtime/user/mods/acidphantasm-progressivebotsystem/"
-          cp -a upstream/ProgressiveBotSystem/Data "$dist/SPT_Runtime/user/mods/acidphantasm-progressivebotsystem/" 2>/dev/null || true
-          cp -a upstream/ProgressiveBotSystem/wwwroot "$dist/SPT_Runtime/user/mods/acidphantasm-progressivebotsystem/" 2>/dev/null || true
-          cp upstream/ProgressiveBotSystem/LICENSE "$dist/SPT_Runtime/user/mods/acidphantasm-progressivebotsystem/" 2>/dev/null || true
-
           test -f "$dist/SPT_Runtime/user/mods/PBT/PBT.Server.dll"
           test -f "$dist/BepInEx/plugins/PBT/PBT.Client.dll"
-          test -f "$dist/SPT_Runtime/user/mods/acidphantasm-botplacementsystem/acidphantasm-botplacementsystem.dll"
-          test -f "$dist/BepInEx/plugins/acidphantasm-botplacementsystem/acidphantasm-botplacementsystem.dll"
-          test -f "$dist/SPT_Runtime/user/mods/acidphantasm-progressivebotsystem/acidphantasm-progressivebotsystem.dll"
-
           callsigns_dir="$dist/SPT_Runtime/user/mods/BotCallsigns"
           callsigns_dll="$(find upstream/BotCallsigns/bin/Release -type f -name 'BotCallsigns.dll' -print -quit)"
           test -n "$callsigns_dll"
@@ -191,39 +161,15 @@ jobs:
           test -f "$callsigns_dir/BotCallsigns.dll"
           test -s "$callsigns_dir/nameData/usec_new.json"
           test -s "$callsigns_dir/nameData/bear_new.json"
+          test ! -d "$dist/SPT_Runtime/user/mods/acidphantasm-progressivebotsystem"
+          python3 -c 'import json,sys,pathlib; p=pathlib.Path(sys.argv[1]); [(lambda x: (print(x.name,len(json.loads(x.read_text(encoding="utf-8-sig"))["Names"])), None) if json.loads(x.read_text(encoding="utf-8-sig"))["Names"] else sys.exit("Empty name pool"))(p/n) for n in ("usec_new.json","bear_new.json")]' "$callsigns_dir/nameData"
+          (cd "$dist" && zip -qr "$GITHUB_WORKSPACE/abps-pbt-callsigns-spt-5.0.0.zip" .)
+          unzip -tq "$GITHUB_WORKSPACE/abps-pbt-callsigns-spt-5.0.0.zip"
 
-          cp UPSTREAMS.md "$dist/UPSTREAMS.txt"
-          (cd "$dist" && zip -qr "$GITHUB_WORKSPACE/spt-5.0.0-mods.zip" .)
-          unzip -tq "$GITHUB_WORKSPACE/spt-5.0.0-mods.zip"
-          python3 - "$GITHUB_WORKSPACE/spt-5.0.0-mods.zip" <<'PY'
-          import json
-          import sys
-          import zipfile
-
-          archive_path = sys.argv[1]
-          prefix = "SPT_Runtime/user/mods/BotCallsigns/nameData/"
-          required = ("usec_new.json", "bear_new.json")
-          with zipfile.ZipFile(archive_path) as archive:
-              private_json = [name for name in archive.namelist() if name.startswith("BepInEx/plugins/") and name.endswith("/Newtonsoft.Json.dll")]
-              if private_json:
-                  raise SystemExit(f"Do not bundle private Newtonsoft.Json beside EFT IL2CPP converters: {private_json}")
-              for filename in required:
-                  entry = prefix + filename
-                  try:
-                      payload = json.loads(archive.read(entry))
-                  except KeyError as exc:
-                      raise SystemExit(f"Missing Bot Callsigns data file in archive: {entry}") from exc
-                  names = payload.get("Names")
-                  if not isinstance(names, list) or not names:
-                      raise SystemExit(f"Bot Callsigns data file is empty or invalid: {entry}")
-                  print(f"Verified {len(names)} names in {entry}")
-          PY
-          python3 scripts/check-apbs-archive.py "$GITHUB_WORKSPACE/spt-5.0.0-mods.zip"
-
-      - name: Upload compiled mods
+      - name: Upload combined mods
         uses: actions/upload-artifact@v4
         with:
-          name: spt-5.0.0-mods
-          path: spt-5.0.0-mods.zip
+          name: abps-pbt-callsigns-spt-5.0.0
+          path: abps-pbt-callsigns-spt-5.0.0.zip
           if-no-files-found: error
           retention-days: 30
