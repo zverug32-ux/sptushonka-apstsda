@@ -1601,3 +1601,50 @@ new_profile = """    private static void ProfileShown(OtherPlayerProfileScreen _
 """
 s = s[:profile_start] + new_profile + s[profile_end:]
 hideout_visit.write_text(s, encoding="utf-8")
+
+
+# SAIN compatibility: PBT is a profile/persistence mod, not an AI controller.
+# SPT 5 IL2CPP hostility patches can share native bodies and affect unrelated
+# calls. Even a nominally pass-through prefix is unsafe here. Do not register
+# BTR hostility, cheater brain / SAIN exclusions, or connection freeze hooks.
+# Keep the server-side profile generation, death UI and passive observations.
+pbt_plugin = root / "HarmonyProfiles/src/PBT.Client/Plugin.cs"
+s = pbt_plugin.read_text(encoding="utf-8-sig")
+for old, new in [
+    ("BtrGuard.Install(harmony);",
+     'Logger.LogInfo("[PBT SAIN compat] BTR hostility hooks disabled.");'),
+    ("CheaterRoster.Install(harmony, Config);",
+     'Logger.LogInfo("[PBT SAIN compat] Cheater AI and SAIN exclusion hooks disabled.");'),
+    ("RegisterCheaterBrain();",
+     'Logger.LogInfo("[PBT SAIN compat] Custom cheater brain not registered.");'),
+    ("CheaterRoster.BrainInstalled = true;",
+     "CheaterRoster.BrainInstalled = false;"),
+    ("CheaterRoster.RaidStarted(raidId);",
+     '// SAIN owns AI; do not activate the cheater roster.'),
+    ("CheaterRoster.Tick();",
+     '// SAIN owns AI; no per-frame cheater movement/targeting.'),
+    ("Connection.Install(harmony);",
+     'Logger.LogInfo("[PBT SAIN compat] Connection combat/freeze hooks disabled.");'),
+    ("Connection.Tick();",
+     '// No simulated combat freeze.'),
+    ("Connection.Allowed = !headless;",
+     "Connection.Allowed = false;"),
+]:
+    assert s.count(old) == 1, f"Unexpected PBT AI hook call: {old}"
+    s = s.replace(old, new, 1)
+pbt_plugin.write_text(s, encoding="utf-8")
+
+# Fail closed on the two known risky install paths even if another code path
+# invokes these optional modules in a later revision.
+for relative, signature in [
+    ("Cheaters/BtrGuard.cs", "internal static void Install(PBT.Client.PatchRouter harmony)"),
+]:
+    p = pbt_client_root / relative
+    text = p.read_text(encoding="utf-8-sig")
+    start = text.index(signature)
+    begin = text.index("{", start)
+    # This pinned method contains no nested blocks.
+    end = text.index("\n    }", begin)
+    text = text[:begin+1] + "\n        // SAIN compatibility: never register global hostility prefixes.\n" + text[end:]
+    p.write_text(text, encoding="utf-8")
+print("PBT SAIN compatibility: no hostility, cheater brain, SAIN exclusions or connection freeze hooks installed.")
