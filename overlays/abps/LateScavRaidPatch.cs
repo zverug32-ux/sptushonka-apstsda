@@ -84,8 +84,8 @@ public class LateScavRaidPatch : AbstractPatch
 
         var pmcConfig = ModConfig.Config.PmcConfig;
         var count = RemainingPmcCount(config, Random.Shared);
-        if ((!pmcConfig.StartingPMCs.Enable && !pmcConfig.Waves.Enable) ||
-            (location == "labyrinth" && !pmcConfig.Waves.AllowPmcsOnLabyrinth))
+        if (!pmcConfig.StartingPMCs.Enable ||
+            (location == "labyrinth" && pmcConfig.StartingPMCs.MapLimits[location].Max == 0))
             count = 0;
 
         // Build replacement lists first. Keep other bosses; shift their absolute
