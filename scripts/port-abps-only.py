@@ -351,14 +351,15 @@ public sealed record LateScavRaidConfig
     [JsonPropertyName("minRemainingFraction")] public double MinRemainingFraction { get; set; } = 0.18;
     [JsonPropertyName("maxRemainingFraction")] public double MaxRemainingFraction { get; set; } = 0.40;
     [JsonPropertyName("minRemainingPmcs")] public int MinRemainingPmcs { get; set; } = 0;
-    [JsonPropertyName("maxRemainingPmcs")] public int MaxRemainingPmcs { get; set; } = 2;
+    [JsonPropertyName("maxRemainingPmcs")] public int MaxRemainingPmcs { get; set; } = 4;
+    [JsonPropertyName("survivorCapFraction")] public double SurvivorCapFraction { get; set; } = 0.25;
 }
 """)
 
 # Disable PMC reinforcements: all PMCs are placed at the start of a normal raid.
 default = base / "Defaults/config.default.json"
 data = json.loads(default.read_text(encoding="utf-8-sig"))
-data["lateScavRaid"] = {"enable": True, "minRemainingFraction": 0.18, "maxRemainingFraction": 0.40, "minRemainingPmcs": 0, "maxRemainingPmcs": 2}
+data["lateScavRaid"] = {"enable": True, "minRemainingFraction": 0.18, "maxRemainingFraction": 0.40, "minRemainingPmcs": 0, "maxRemainingPmcs": 4, "survivorCapFraction": 0.25}
 data["pmcConfig"]["waves"]["enable"] = False
 default.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
@@ -444,7 +445,17 @@ p = base / "Globals/ModConfig.cs"
 s = p.read_text(encoding="utf-8-sig")
 needle = "        if (ConfigHelper.IsJsonOutdated(rawConfig, rawDefaultConfig, Config))"
 assert s.count(needle) == 1
-s = s.replace(needle, """        var hadPmcWaves = Config.PmcConfig.Waves.Enable;
+s = s.replace(needle, """        // Upgrade the old stock 0-2 cap once; preserve other manually set limits.
+        using (var document = JsonDocument.Parse(rawConfig))
+        {
+            if (document.RootElement.TryGetProperty("lateScavRaid", out var previous) &&
+                previous.ValueKind == JsonValueKind.Object &&
+                !previous.TryGetProperty("survivorCapFraction", out _) &&
+                Config.LateScavRaid.MaxRemainingPmcs == 2 &&
+                Config.LateScavRaid.MinRemainingPmcs == 0)
+                Config.LateScavRaid.MaxRemainingPmcs = 4;
+        }
+        var hadPmcWaves = Config.PmcConfig.Waves.Enable;
         Config.PmcConfig.Waves.Enable = false;
         if (ConfigHelper.IsJsonOutdated(rawConfig, rawDefaultConfig, Config) || hadPmcWaves)""")
 p.write_text(s, encoding="utf-8")
@@ -460,7 +471,7 @@ assert s.count(needle) == 1
 s = s.replace(needle, """            new RouteAction<LateScavRaidPatch.RaidPlanRequest>("/botplacementsystem/raid/plan",
                 async (url, info, sessionId, output, token) =>
                 {
-                    var plan = LateScavRaidPatch.GetOrCreatePlan(sessionId.ToString(), info.Minutes, info.Location);
+                    var plan = LateScavRaidPatch.GetOrCreatePlan(sessionId, info.Minutes, info.Location);
                     _logger.Info($"[ABPS raid v3] Client plan request: {info.Minutes} minutes -> {plan.Minutes}, PMC cap={plan.Pmcs}, enabled={plan.Enabled}");
                     return _jsonUtil.Serialize(plan);
                 }),
