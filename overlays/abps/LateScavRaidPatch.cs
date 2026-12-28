@@ -13,6 +13,8 @@ using SPTarkov.Reflection.Patching;
 using SPTarkov.Server.Core.Models.Eft.Common;
 using SPTarkov.Server.Core.Models.Eft.Match;
 using SPTarkov.Server.Core.Services.InRaid;
+using SPTarkov.Server.Core.Services.Profile;
+using SPTarkov.Server.Core.Models.Spt.Tables;
 
 namespace BotPlacementSystemServer.Patches;
 
@@ -36,32 +38,59 @@ public class LateScavRaidPatch : AbstractPatch
 
     public static void ClearPlan(string session) => Plans.TryRemove(session, out _);
 
-    public static RaidPlan GetOrCreatePlan(string session, double fullMinutes, string? location)
+    public static RaidPlan GetOrCreatePlan(MongoId sessionId, double fullMinutes, string? location, int mapMaxPlayers = 0)
     {
         var config = ModConfig.Config.LateScavRaid;
+        var session = sessionId.ToString();
         if (!config.Enable) return new RaidPlan(false, 0, 0);
         if (Plans.TryGetValue(session, out var existing)) return existing;
-        if (fullMinutes < 2) return new RaidPlan(false, 0, 0);
+        // The client may ask before local/start; the pre-raid configuration
+        // already stores the selected map in SPT's per-profile activity data.
+        if (string.IsNullOrWhiteSpace(location))
+            location = _activity.GetProfileActivityRaidData(sessionId).RaidConfiguration?.Location;
+        if (string.IsNullOrWhiteSpace(location))
+            return new RaidPlan(false, 0, 0); // wait for the real map, never guess capacity
+
+        var map = _locations.GetLocation(location)?.Base;
+        location = (map?.Id ?? location).ToLowerInvariant();
+        if (!ModConfig.Config.ScavConfig.StartingScavs.MaxBotSpawns.TryGetValue(location, out _))
+            return new RaidPlan(false, 0, 0);
+        if (fullMinutes < 2 || !double.IsFinite(fullMinutes))
+            return new RaidPlan(false, 0, 0);
+        // Prefer authoritative full map duration (not a possibly shortened client timer).
+        var pve = Convert.ToDouble(map?.EscapeTimeLimitPVE);
+        var normal = Convert.ToDouble(map?.EscapeTimeLimit);
+        if (pve >= 2) fullMinutes = pve;
+        else if (normal >= 2) fullMinutes = normal;
+        var pmcConfig = ModConfig.Config.PmcConfig;
+        var configuredMax = pmcConfig.StartingPMCs.MapLimits[location].Max;
+        var capacity = mapMaxPlayers > 0 ? mapMaxPlayers : map?.MaxPlayers ?? 0;
+        if (capacity <= 0) capacity = Math.Max(0, configuredMax);
+        if (!pmcConfig.StartingPMCs.Enable || (location == "labyrinth" && configuredMax == 0))
+            capacity = 0;
         return Plans.GetOrAdd(session, _ =>
         {
-            var pmcConfig = ModConfig.Config.PmcConfig;
-            var count = RemainingPmcCount(config, Random.Shared);
-            if (!pmcConfig.StartingPMCs.Enable ||
-                (string.Equals(location, "labyrinth", StringComparison.OrdinalIgnoreCase) && pmcConfig.StartingPMCs.MapLimits["labyrinth"].Max == 0))
-                count = 0;
-            return new RaidPlan(true, RemainingMinutes(fullMinutes, config, Random.Shared.NextDouble()), count);
+            var minutes = RemainingMinutes(fullMinutes, config, Random.Shared.NextDouble());
+            var fraction = minutes / fullMinutes;
+            var count = RemainingPmcCount(config, capacity, fraction, Random.Shared);
+            _logger.Info($"[ABPS population v5] {location}: capacity={capacity}, remaining={minutes}/{fullMinutes} ({fraction:P0}), probability={SurvivorProbability(fraction):P1}, PMC survivors={count}");
+            return new RaidPlan(true, minutes, count);
         });
     }
 
     private static PmcSpawns _pmcs = null!;
     private static ScavSpawns _scavs = null!;
     private static ISptLogger<LateScavRaidPatch> _logger = null!;
+    private static LocationTable _locations = null!;
+    private static ProfileActivityService _activity = null!;
 
-    public LateScavRaidPatch(PmcSpawns pmcs, ScavSpawns scavs, ISptLogger<LateScavRaidPatch> logger)
+    public LateScavRaidPatch(PmcSpawns pmcs, ScavSpawns scavs, ISptLogger<LateScavRaidPatch> logger, LocationTable locations, ProfileActivityService activity)
     {
         _pmcs = pmcs;
         _scavs = scavs;
         _logger = logger;
+        _locations = locations;
+        _activity = activity;
     }
 
     protected override MethodBase GetTargetMethod() =>
@@ -72,7 +101,7 @@ public class LateScavRaidPatch : AbstractPatch
     {
         _logger.Info($"[ABPS raid v3] Server start: side={__1.PlayerSide}, map={__1.Location}, lateEnabled={ModConfig.Config.LateScavRaid.Enable}");
         if (IsScav(__1.PlayerSide) && ModConfig.Config.LateScavRaid.Enable)
-            __result = AdjustAsync(__result, __1.Location, __0.ToString());
+            __result = AdjustAsync(__result, __1.Location, __0);
     }
 
     public static bool IsScav(string? side) =>
@@ -89,18 +118,39 @@ public class LateScavRaidPatch : AbstractPatch
         return Math.Clamp((int)Math.Round(fullMinutes * fraction), 1, (int)Math.Ceiling(fullMinutes) - 1);
     }
 
-    public static int RemainingPmcCount(LateScavRaidConfig config, Random random)
+    // Tuned game-balance heuristic, not measured online survival statistics.
+    // 18% remaining -> 4% chance per original PMC; 40% -> 20.5%.
+    public static double SurvivorProbability(double remainingFraction) =>
+        double.IsFinite(remainingFraction)
+            ? Math.Clamp(0.04 + 0.75 * (remainingFraction - 0.18), 0.01, 0.35)
+            : 0.01;
+
+    public static int SurvivorCap(LateScavRaidConfig config, int capacity)
     {
-        var min = Math.Clamp(config.MinRemainingPmcs, 0, 20);
-        var max = Math.Clamp(config.MaxRemainingPmcs, min, 20);
-        return random.Next(min, max + 1);
+        capacity = Math.Max(0, capacity);
+        var fraction = double.IsFinite(config.SurvivorCapFraction)
+            ? Math.Clamp(config.SurvivorCapFraction, 0, 1) : 0.25;
+        return Math.Min(Math.Clamp(config.MaxRemainingPmcs, 0, 20),
+            Math.Min(capacity, (int)Math.Ceiling(capacity * fraction)));
+    }
+
+    public static int RemainingPmcCount(LateScavRaidConfig config, int capacity, double remainingFraction, Random random)
+    {
+        var max = SurvivorCap(config, capacity);
+        var min = Math.Clamp(config.MinRemainingPmcs, 0, max);
+        var probability = SurvivorProbability(remainingFraction);
+        var count = 0;
+        // Independent rolls give natural variation but stay bounded by map size.
+        for (var i = 0; i < Math.Max(0, capacity) && count < max; i++)
+            if (random.NextDouble() < probability) count++;
+        return Math.Clamp(count, min, max);
     }
 
     private static bool IsPmc(BossLocationSpawn wave) =>
         string.Equals(wave.BossName, "pmcUSEC", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(wave.BossName, "pmcBEAR", StringComparison.OrdinalIgnoreCase);
 
-    private static async Task<StartLocalRaidResponseData> AdjustAsync(Task<StartLocalRaidResponseData> original, string? requestedLocation, string session)
+    private static async Task<StartLocalRaidResponseData> AdjustAsync(Task<StartLocalRaidResponseData> original, string? requestedLocation, MongoId session)
     {
         var result = await original.ConfigureAwait(false);
         var map = result.LocationLoot;
@@ -113,7 +163,7 @@ public class LateScavRaidPatch : AbstractPatch
 
         var pveTime = Convert.ToDouble(map.EscapeTimeLimitPVE);
         var fullMinutes = pveTime > 0 ? pveTime : Convert.ToDouble(map.EscapeTimeLimit);
-        var plan = GetOrCreatePlan(session, fullMinutes, location);
+        var plan = GetOrCreatePlan(session, fullMinutes, location, map.MaxPlayers);
         var remaining = plan.Minutes;
         if (remaining <= 0) return result;
         var remainingSeconds = remaining * 60;
