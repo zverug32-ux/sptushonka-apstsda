@@ -471,8 +471,8 @@ s = s.replace(needle, "LateScavRaidPatch.ClearPlan(sessionID.ToString());\n     
 p.write_text(s, encoding="utf-8")
 
 replace("BotPlacementSystem/Client/Plugin.cs",
-        "LogSource = Logger;",
-        'LogSource = Logger;\n        LateScavClient.Install();')
+        "MenuLoadPatch.Install();",
+        "MenuLoadPatch.Install();\n        LateScavClient.Install();")
 replace("BotPlacementSystem/Client/Patches/BossSpawnScenarioSpawnProgressPatch.cs",
         "private static void PatchPrefix(Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<BossLocationSpawn> bossWaves)\n    {",
         "private static void PatchPrefix(ref Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<BossLocationSpawn> bossWaves)\n    {\n        LateScavClient.LimitWaves(ref bossWaves);")
