@@ -1,4 +1,4 @@
-name: ABPS standalone SPT 5.0.0 build
+name: ABPS V5 + PBT + Bot Callsigns for SPT 5.0.0
 
 on:
   push:
@@ -23,15 +23,19 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: Fetch pinned ABPS source
+      - name: Fetch pinned ABPS, PBT and Bot Callsigns sources
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p upstream
           git clone https://github.com/acidphantasm/botplacementsystem-csharp.git upstream/BotPlacementSystem
           git -C upstream/BotPlacementSystem checkout --detach 8cd7f40c6d7237aa45f7bcff55aa6498357c3c3a
+          git clone https://github.com/harmonyzt/Harmony_Profiles.git upstream/HarmonyProfiles
+          git -C upstream/HarmonyProfiles checkout --detach ae529da81f5280a37fd02e5afba6a93567e89d06
+          git clone https://github.com/harmonyzt/BotCallsigns.git upstream/BotCallsigns
+          git -C upstream/BotCallsigns checkout --detach 5a8392d8008cc9f9ced57cde428409d86da5ff11
 
-      - name: Apply pinned ABPS port patches
+      - name: Apply pinned port patches
         shell: bash
         run: |
           set -euo pipefail
@@ -44,6 +48,11 @@ jobs:
           tar -xzf /tmp/incremental-v2.tar.gz -C patches
           git -C upstream/BotPlacementSystem apply --check "$GITHUB_WORKSPACE/patches/BotPlacementSystem.incremental.patch"
           git -C upstream/BotPlacementSystem apply "$GITHUB_WORKSPACE/patches/BotPlacementSystem.incremental.patch"
+          git -C upstream/HarmonyProfiles apply --check "$GITHUB_WORKSPACE/patches/HarmonyProfiles.patch"
+          git -C upstream/HarmonyProfiles apply "$GITHUB_WORKSPACE/patches/HarmonyProfiles.patch"
+          git -C upstream/HarmonyProfiles apply --check "$GITHUB_WORKSPACE/patches/HarmonyProfiles.incremental.patch"
+          git -C upstream/HarmonyProfiles apply "$GITHUB_WORKSPACE/patches/HarmonyProfiles.incremental.patch"
+          python3 scripts/port-pbt-callsigns.py
           python3 scripts/port-abps-only.py
 
       - name: Exclude obsolete server raid-time hooks
@@ -58,6 +67,22 @@ jobs:
             rm "$file"
           done
 
+      - name: Restore and build PBT server
+        if: ${{ !cancelled() && steps.port_ready.outcome == 'success' }}
+        run: |
+          dotnet restore upstream/HarmonyProfiles/src/PBT.Server/PBT.Server.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
+          dotnet build upstream/HarmonyProfiles/src/PBT.Server/PBT.Server.csproj --configuration Release --no-restore
+
+      - name: Restore and inspect SPT 5 client API for PBT
+        if: ${{ !cancelled() && steps.port_ready.outcome == 'success' }}
+        run: |
+          dotnet restore upstream/HarmonyProfiles/src/PBT.Client/PBT.Client.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
+          dotnet run --project tools/GameApiDump/GameApiDump.csproj -- upstream/HarmonyProfiles/src/PBT.Client/obj/project.assets.json
+
+      - name: Build PBT IL2CPP client
+        if: ${{ !cancelled() && steps.port_ready.outcome == 'success' }}
+        run: dotnet build upstream/HarmonyProfiles/src/PBT.Client/PBT.Client.csproj --configuration Release --no-restore
+
       - name: Restore and build ABPS server
         if: ${{ !cancelled() && steps.port_ready.outcome == 'success' }}
         run: |
@@ -71,12 +96,31 @@ jobs:
           dotnet run --project tools/GameApiDump/GameApiDump.csproj -- upstream/BotPlacementSystem/Client/obj/project.assets.json
           dotnet build upstream/BotPlacementSystem/Client/acidphantasm-botplacementsystem.csproj --configuration Release --no-restore
 
-      - name: Smoke test late scav raid and ABPS hostility
+      - name: Verify client Newtonsoft assembly identity
+        if: ${{ !cancelled() && steps.port_ready.outcome == 'success' }}
+        run: |
+          # PBT uses Newtonsoft.Json directly. APBS client does not; it must not
+          # ship a private Newtonsoft copy that can shadow the game's IL2CPP bridge.
+          dotnet run --project tools/GameApiDump/GameApiDump.csproj -- --check-reference upstream/HarmonyProfiles/src/PBT.Client/bin/Release/net10.0/PBT.Client.dll Newtonsoft.Json 13.0.0.0
+          test ! -f upstream/HarmonyProfiles/src/PBT.Client/bin/Release/net10.0/Newtonsoft.Json.dll
+          test ! -f upstream/BotPlacementSystem/Client/bin/Release/net10.0/Newtonsoft.Json.dll
+
+      - name: Restore and build Bot Callsigns
+        run: |
+          dotnet restore upstream/BotCallsigns/BotCallsigns.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
+          dotnet build upstream/BotCallsigns/BotCallsigns.csproj --configuration Release --no-restore
+
+      - name: Smoke test Bot Callsigns SPT 5 name mapping
+        run: |
+          dotnet restore tools/BotCallsignsSmoke/BotCallsignsSmoke.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
+          dotnet run --project tools/BotCallsignsSmoke/BotCallsignsSmoke.csproj --configuration Release --no-restore
+
+      - name: Smoke test ABPS and PBT server contracts
         run: |
           dotnet restore tools/ServerPatchSmoke/ServerPatchSmoke.csproj --configfile "$GITHUB_WORKSPACE/nuget.config"
           dotnet run --project tools/ServerPatchSmoke/ServerPatchSmoke.csproj --configuration Release --no-restore
 
-      - name: Assemble standalone ABPS package
+      - name: Assemble ABPS, PBT and Bot Callsigns package
         shell: bash
         run: |
           set -euo pipefail
@@ -99,13 +143,33 @@ jobs:
           test ! -f "$client/Newtonsoft.Json.dll"
           test -f "$server/Defaults/config.default.json"
           python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); assert c["lateScavRaid"]["maxRemainingPmcs"] == 4 and c["lateScavRaid"]["survivorCapFraction"] == 0.25 and not c["pmcConfig"]["waves"]["enable"]' "$server/Defaults/config.default.json"
-          (cd "$dist" && zip -qr "$GITHUB_WORKSPACE/abps-spt-5.0.0.zip" .)
-          unzip -tq "$GITHUB_WORKSPACE/abps-spt-5.0.0.zip"
+          mkdir -p "$dist/SPT_Runtime/user/mods/PBT" "$dist/BepInEx/plugins/PBT" "$dist/SPT_Runtime/user/mods/BotCallsigns"
+          cp -a upstream/HarmonyProfiles/src/PBT.Server/bin/Release/net10.0/. "$dist/SPT_Runtime/user/mods/PBT/"
+          cp -a upstream/HarmonyProfiles/src/PBT.Server/wwwroot "$dist/SPT_Runtime/user/mods/PBT/" 2>/dev/null || true
+          cp upstream/HarmonyProfiles/src/PBT.Client/bin/Release/net10.0/PBT.Client.dll "$dist/BepInEx/plugins/PBT/"
+          test -f "$dist/SPT_Runtime/user/mods/PBT/PBT.Server.dll"
+          test -f "$dist/BepInEx/plugins/PBT/PBT.Client.dll"
+          callsigns_dir="$dist/SPT_Runtime/user/mods/BotCallsigns"
+          callsigns_dll="$(find upstream/BotCallsigns/bin/Release -type f -name 'BotCallsigns.dll' -print -quit)"
+          test -n "$callsigns_dll"
+          cp "$callsigns_dll" "$callsigns_dir/"
+          mkdir -p "$callsigns_dir/nameData"
+          cp upstream/BotCallsigns/nameData/usec_new.json "$callsigns_dir/nameData/"
+          cp upstream/BotCallsigns/nameData/bear_new.json "$callsigns_dir/nameData/"
+          git -C upstream/BotCallsigns show main:LICENSE > "$callsigns_dir/LICENSE"
 
-      - name: Upload compiled ABPS
+          test -f "$callsigns_dir/BotCallsigns.dll"
+          test -s "$callsigns_dir/nameData/usec_new.json"
+          test -s "$callsigns_dir/nameData/bear_new.json"
+          test ! -d "$dist/SPT_Runtime/user/mods/acidphantasm-progressivebotsystem"
+          python3 -c 'import json,sys,pathlib; p=pathlib.Path(sys.argv[1]); [(lambda x: (print(x.name,len(json.loads(x.read_text(encoding="utf-8-sig"))["Names"])), None) if json.loads(x.read_text(encoding="utf-8-sig"))["Names"] else sys.exit("Empty name pool"))(p/n) for n in ("usec_new.json","bear_new.json")]' "$callsigns_dir/nameData"
+          (cd "$dist" && zip -qr "$GITHUB_WORKSPACE/abps-pbt-callsigns-spt-5.0.0.zip" .)
+          unzip -tq "$GITHUB_WORKSPACE/abps-pbt-callsigns-spt-5.0.0.zip"
+
+      - name: Upload combined mods
         uses: actions/upload-artifact@v4
         with:
-          name: abps-spt-5.0.0
-          path: abps-spt-5.0.0.zip
+          name: abps-pbt-callsigns-spt-5.0.0
+          path: abps-pbt-callsigns-spt-5.0.0.zip
           if-no-files-found: error
           retention-days: 30
